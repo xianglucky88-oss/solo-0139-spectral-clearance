@@ -1,0 +1,56 @@
+{
+  "language": "Python 3.11.2",
+  "platform": "Linux",
+  "project_shape": "fullstack",
+  "source_extensions": [
+    ".py",
+    ".js",
+    ".html",
+    ".css"
+  ],
+  "testing": "deferred",
+  "start_command": "python3 -m spectragate",
+  "build_command": "python3 -m compileall -q spectragate scripts",
+  "workflow_checks": [
+    {
+      "workflow_id": "import",
+      "command": "python3 -B -m scripts.verify_workbench import"
+    },
+    {
+      "workflow_id": "fit",
+      "command": "python3 -B -m scripts.verify_workbench fit"
+    },
+    {
+      "workflow_id": "calibrate",
+      "command": "python3 -B -m scripts.verify_workbench calibrate"
+    },
+    {
+      "workflow_id": "evaluate",
+      "command": "python3 -B -m scripts.verify_workbench evaluate"
+    },
+    {
+      "workflow_id": "inspect",
+      "command": "python3 -B -m scripts.verify_workbench inspect"
+    },
+    {
+      "workflow_id": "compare",
+      "command": "python3 -B -m scripts.verify_workbench compare"
+    },
+    {
+      "workflow_id": "replay",
+      "command": "python3 -B -m scripts.verify_workbench replay"
+    },
+    {
+      "workflow_id": "gate",
+      "command": "python3 -B -m scripts.verify_workbench gate"
+    },
+    {
+      "workflow_id": "seal",
+      "command": "python3 -B -m scripts.verify_workbench seal"
+    },
+    {
+      "workflow_id": "receipt",
+      "command": "python3 -B -m scripts.verify_workbench receipt"
+    }
+  ]
+}

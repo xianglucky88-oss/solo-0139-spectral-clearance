@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>谱阈放行</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="shell top-inner"><div class="brand"><span class="mark" aria-hidden="true">≋</span> 谱阈放行</div><a href="#evidence">试批证据</a></div></header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="study-title">
+      <div><p class="eyebrow">材料光谱评估</p><h1 id="study-title">判定这批光谱</h1><p id="study-info">载入演示试批或导入光谱包，生成候选模型的放行依据。</p></div>
+      <div class="import-actions"><button type="button" id="example">载入演示试批</button><label class="upload">导入光谱包<input type="file" id="file" accept="application/json,.json"></label></div>
+    </section>
+    <div class="study-line"><label for="studies">已导入试批</label><select id="studies"><option value="">选择试批</option></select><output id="status" role="status" aria-live="polite"></output></div>
+    <div class="desk">
+      <aside class="controls" aria-label="模型与校准设置">
+        <form id="fit">
+          <h2>候选模型</h2>
+          <label for="shrinkage">方差收缩量</label><div class="row"><input id="shrinkage" type="number" min="0" max="1" step=".01" value=".35" required><button>训练</button></div>
+          <label for="models">模型版本</label><select id="models"></select>
+        </form>
+        <form id="calibrate">
+          <h2>仪器校准</h2>
+          <label for="alpha">容许失覆盖率</label><div class="row"><input id="alpha" type="number" min=".01" max=".5" step=".01" value=".12" required><button>校准</button></div>
+          <label for="calibrations">当前校准</label><select id="calibrations"></select>
+          <label for="compare-choice">对照校准</label><select id="compare-choice"></select>
+        </form>
+        <form id="qualify">
+          <h2>放行条件</h2>
+          <div class="policy-fields">
+            <label>覆盖率下限<input id="min-coverage" type="number" min="0" max="1" step=".01" value=".8" required></label>
+            <label>复核率上限<input id="max-review" type="number" min="0" max="1" step=".01" value=".55" required></label>
+            <label>自动准确率下限<input id="min-accuracy" type="number" min="0" max="1" step=".01" value=".8" required></label>
+            <label>工位最少样本<input id="min-rows" type="number" min="1" max="6000" step="1" value="12" required></label>
+          </div>
+          <div class="form-buttons"><button id="gate">检查</button><button id="seal" class="primary">封存</button></div>
+          <label for="releases">放行回执</label><select id="releases"></select>
+        </form>
+      </aside>
+      <section class="evidence" id="evidence" aria-labelledby="evidence-title">
+        <div class="evidence-head"><h2 id="evidence-title">试批证据</h2><div id="evidence-actions"><button id="evaluate">试批评估</button><button id="compare">配对对比</button></div></div>
+        <form id="replay" class="timeline"><label for="tick">回放截点</label><input id="tick" type="number" min="0" max="1000000000" step="1" value="0" required><button>回放</button><span id="tick-bounds"></span></form>
+        <div id="result"><div class="blank"><p>等待试批</p><span>训练与校准完成后，这里会显示覆盖率、复核率和样本判定。</span></div></div>
+        <section id="sample" aria-label="样本光谱详情" hidden></section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

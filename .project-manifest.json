@@ -1,0 +1,303 @@
+{
+  "project_shape": "fullstack",
+  "name": "谱阈放行",
+  "modules": [
+    {
+      "id": "transport",
+      "responsibility": "HTTP 解析与静态资源",
+      "paths": [
+        "spectragate/api.py",
+        "spectragate/transport.py",
+        "spectragate/static_assets.py",
+        "spectragate/server.py",
+        "spectragate/codec.py"
+      ]
+    },
+    {
+      "id": "import",
+      "responsibility": "光谱包契约和标本隔离",
+      "paths": [
+        "spectragate/imports.py",
+        "spectragate/sample_set.py",
+        "spectragate/splits.py",
+        "spectragate/validation.py"
+      ]
+    },
+    {
+      "id": "storage",
+      "responsibility": "带试批所有权的不可变存储",
+      "paths": [
+        "spectragate/store.py",
+        "spectragate/documents.py",
+        "spectragate/registry.py",
+        "spectragate/study.py"
+      ]
+    },
+    {
+      "id": "training",
+      "responsibility": "训练集尺度与材质分布估计",
+      "paths": [
+        "spectragate/fitting.py",
+        "spectragate/scaling.py",
+        "spectragate/statistics.py"
+      ]
+    },
+    {
+      "id": "inference",
+      "responsibility": "样本分数、预测集合与分流",
+      "paths": [
+        "spectragate/probabilities.py",
+        "spectragate/prediction.py",
+        "spectragate/routing.py"
+      ]
+    },
+    {
+      "id": "calibration",
+      "responsibility": "校准分数分组、有限样本秩与支持性",
+      "paths": [
+        "spectragate/calibration.py",
+        "spectragate/quantile.py"
+      ]
+    },
+    {
+      "id": "evaluation",
+      "responsibility": "分流指标、详细样本与候选配对",
+      "paths": [
+        "spectragate/metrics.py",
+        "spectragate/assessment.py",
+        "spectragate/comparison.py",
+        "spectragate/inspection.py"
+      ]
+    },
+    {
+      "id": "time",
+      "responsibility": "回放因果边界与标签可见性",
+      "paths": [
+        "spectragate/clock.py",
+        "spectragate/replay.py",
+        "spectragate/truth.py"
+      ]
+    },
+    {
+      "id": "release",
+      "responsibility": "分台门禁与回执封存",
+      "paths": [
+        "spectragate/qualification.py",
+        "spectragate/release.py"
+      ]
+    },
+    {
+      "id": "web",
+      "responsibility": "试批工作台和证据交互",
+      "paths": [
+        "spectragate/web/app.js",
+        "spectragate/web/results.js",
+        "spectragate/web/spectrum.js",
+        "spectragate/web/index.html",
+        "spectragate/web/style.css"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "import",
+      "name": "导入光谱",
+      "entry": "POST /api/studies",
+      "module_ids": [
+        "transport",
+        "import",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies",
+        "光谱字段和标本归属一致后建立稳定试批"
+      ],
+      "success": "光谱字段和标本归属一致后建立稳定试批",
+      "failure": "拒绝光谱包并说明跨分区原因",
+      "verification": "python3 -B -m scripts.verify_workbench import"
+    },
+    {
+      "id": "fit",
+      "name": "训练模型",
+      "entry": "POST /api/studies/{id}/fit",
+      "module_ids": [
+        "transport",
+        "training",
+        "import",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/fit",
+        "固定训练分区与收缩量得到可重复的模型标识"
+      ],
+      "success": "固定训练分区与收缩量得到可重复的模型标识",
+      "failure": "非法收缩量触发 400",
+      "verification": "python3 -B -m scripts.verify_workbench fit"
+    },
+    {
+      "id": "calibrate",
+      "name": "分仪器校准",
+      "entry": "POST /api/studies/{id}/calibrate",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "storage",
+        "training"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/calibrate",
+        "充足工位具备可用有限样本秩和阈值"
+      ],
+      "success": "充足工位具备可用有限样本秩和阈值",
+      "failure": "样本不能支持目标时返回空阈值",
+      "verification": "python3 -B -m scripts.verify_workbench calibrate"
+    },
+    {
+      "id": "evaluate",
+      "name": "试批评估",
+      "entry": "POST /api/studies/{id}/evaluate",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/evaluate",
+        "返回集合覆盖、各工位指标及逐样本去向"
+      ],
+      "success": "返回集合覆盖、各工位指标及逐样本去向",
+      "failure": "跨试批引用返回 404",
+      "verification": "python3 -B -m scripts.verify_workbench evaluate"
+    },
+    {
+      "id": "inspect",
+      "name": "检查样本",
+      "entry": "POST /api/studies/{id}/inspect",
+      "module_ids": [
+        "transport",
+        "training",
+        "inference",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/inspect",
+        "单条证据使用批次求值同一预测集合"
+      ],
+      "success": "单条证据使用批次求值同一预测集合",
+      "failure": "不存在的样本返回 404",
+      "verification": "python3 -B -m scripts.verify_workbench inspect"
+    },
+    {
+      "id": "compare",
+      "name": "候选对比",
+      "entry": "POST /api/studies/{id}/compare",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/compare",
+        "按同一试批样本计量转换和分流差异"
+      ],
+      "success": "按同一试批样本计量转换和分流差异",
+      "failure": "跨试批标识返回 404",
+      "verification": "python3 -B -m scripts.verify_workbench compare"
+    },
+    {
+      "id": "replay",
+      "name": "延迟真值回放",
+      "entry": "POST /api/studies/{id}/replay",
+      "module_ids": [
+        "transport",
+        "inference",
+        "evaluation",
+        "time",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/replay",
+        "先看采样再看截至截点的真值证据"
+      ],
+      "success": "先看采样再看截至截点的真值证据",
+      "failure": "早于首样时返回空报告和空指标",
+      "verification": "python3 -B -m scripts.verify_workbench replay"
+    },
+    {
+      "id": "gate",
+      "name": "检查放行门禁",
+      "entry": "POST /api/studies/{id}/gate",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "evaluation",
+        "release",
+        "storage"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/gate",
+        "所有试批仪器分别满足证据及业务门限"
+      ],
+      "success": "所有试批仪器分别满足证据及业务门限",
+      "failure": "工位缺失校准时阻断并说明原因",
+      "verification": "python3 -B -m scripts.verify_workbench gate"
+    },
+    {
+      "id": "seal",
+      "name": "封存放行",
+      "entry": "POST /api/studies/{id}/releases",
+      "module_ids": [
+        "transport",
+        "storage",
+        "release",
+        "evaluation",
+        "inference"
+      ],
+      "steps": [
+        "POST /api/studies/{id}/releases",
+        "同样依据重复请求获得同一回执"
+      ],
+      "success": "同样依据重复请求获得同一回执",
+      "failure": "门禁未通过时返回 409",
+      "verification": "python3 -B -m scripts.verify_workbench seal"
+    },
+    {
+      "id": "receipt",
+      "name": "取回回执",
+      "entry": "GET /api/releases/{id}",
+      "module_ids": [
+        "transport",
+        "storage",
+        "release"
+      ],
+      "steps": [
+        "GET /api/releases/{id}",
+        "重启仍可取得封存时的完整模型和政策"
+      ],
+      "success": "重启仍可取得封存时的完整模型和政策",
+      "failure": "未知回执返回 404",
+      "verification": "python3 -B -m scripts.verify_workbench receipt"
+    }
+  ],
+  "complexity": {
+    "mechanisms": [
+      "按物理标本隔离数据",
+      "训练集标准化",
+      "对角类条件分数",
+      "有限样本分组秩",
+      "拒判与自动分流",
+      "留出试批配对",
+      "按时刻判断真值可见性",
+      "逐工位质量门禁",
+      "内容寻址封存",
+      "SQLite 持久化"
+    ]
+  }
+}
