@@ -51,6 +51,26 @@
     {
       "workflow_id": "receipt",
       "command": "python3 -B -m scripts.verify_workbench receipt"
+    },
+    {
+      "workflow_id": "shadow_wait",
+      "command": "python3 -B -m scripts.verify_workbench shadow_wait"
+    },
+    {
+      "workflow_id": "stage_advance",
+      "command": "python3 -B -m scripts.verify_workbench stage_advance"
+    },
+    {
+      "workflow_id": "guardrail",
+      "command": "python3 -B -m scripts.verify_workbench guardrail"
+    },
+    {
+      "workflow_id": "rollback",
+      "command": "python3 -B -m scripts.verify_workbench rollback"
+    },
+    {
+      "workflow_id": "shadow_receipt",
+      "command": "python3 -B -m scripts.verify_workbench shadow_receipt"
     }
   ]
 }

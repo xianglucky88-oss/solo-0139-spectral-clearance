@@ -2,6 +2,7 @@ from . import assessment, comparison, inspection, registry, release, replay
 from .errors import MissingArtifact
 from .fixture import example_bundle
 from .imports import read_bundle
+from .rollout import ShadowRollout
 from .study import describe
 from .validation import fields, text
 
@@ -19,6 +20,8 @@ class Workbench:
         match parts:
             case ['studies', identifier]:
                 return self.study(identifier)
+            case ['studies', study, 'rollouts', rollout_id]:
+                return ShadowRollout(self.store).inspect(study, rollout_id)
             case ['releases', identifier]:
                 return release.receipt(self.store, identifier)
             case _:
@@ -33,6 +36,8 @@ class Workbench:
             bundle = read_bundle(body)
             identifier = self.store.save('study', bundle, {'name': bundle['name']})
             return self.study(identifier)
+        if len(parts) == 5 and parts[0] == 'studies' and parts[2] == 'rollouts':
+            return self._rollout_action(parts[1], parts[3], parts[4], body)
         if len(parts) != 3 or parts[0] != 'studies':
             raise MissingArtifact('没有对应的接口')
         study, action = parts[1:]
@@ -65,8 +70,22 @@ class Workbench:
                 fields(body, ('calibration_id', 'policy'))
                 gate, _, _ = release.preview(self.store, study, bundle, body['calibration_id'], body['policy'])
                 return gate
+            case 'rollouts':
+                fields(body, ('incumbent', 'candidate', 'stages'))
+                return ShadowRollout(self.store).create(study, body['incumbent'], body['candidate'], body['stages'])
             case 'releases':
                 fields(body, ('calibration_id', 'policy'))
                 return release.seal(self.store, study, bundle, body['calibration_id'], body['policy'])
             case _:
                 raise MissingArtifact('没有对应的接口')
+
+    def _rollout_action(self, study, rollout, action, body):
+        match action:
+            case 'observe':
+                fields(body, ('expected', 'tick'))
+                return ShadowRollout(self.store).observe(study, rollout, expected=body['expected'], tick=body['tick'])
+            case 'rollback':
+                fields(body, ('expected', 'reason'))
+                return ShadowRollout(self.store).rollback(study, rollout, expected=body['expected'], reason=body['reason'])
+            case _:
+                raise MissingArtifact('没有对应的灰度接口')

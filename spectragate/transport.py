@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 
 from .codec import decode, encode
 from .errors import GateBlocked, InputError, MissingArtifact
+from .rollout_state import RolloutConflict
 from .static_assets import asset
 
 MAX_BODY = 8 * 1024 * 1024
@@ -34,6 +35,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise MissingArtifact('没有对应的接口')
         except GateBlocked as err:
             self.send_document(409, {'error': str(err), 'qualification': err.report})
+        except RolloutConflict as err:
+            self.send_document(409, {'error': str(err)})
         except MissingArtifact as err:
             self.send_document(404, {'error': str(err)})
         except InputError as err:

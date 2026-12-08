@@ -44,3 +44,13 @@ docker run --rm -p 127.0.0.1:8080:8080 -v spectral-data:/data spectral-clearance
 python3 -m scripts.verify_workbench all
 docker run --rm --network none spectral-clearance python -m scripts.verify_workbench all
 ```
+
+### 封存模型的分阶段灰度放行
+
+通过 `POST /api/studies/{id}/rollouts` 创建计划。请求给出 `incumbent`、`candidate` 两个已封存版本的 ID，以及按 `through` 严格递增的 `stages`。每段配置 `min_pairs`、`max_extra_errors` 和 `max_extra_reviews`。
+
+- `POST /api/studies/{id}/rollouts/{rollout}/observe` 接收 `expected` 和 `tick`。阶段结束后仍等待已发出预测的真值全部揭晓。按工位计算净新增错误率与复核率，并检查最低支持数。只有最后一段通过后，计划的 `active_release` 才切换到候选。
+- `POST /api/studies/{id}/rollouts/{rollout}/rollback` 接收 `expected` 和 `reason`。已晋升的计划可恢复原放行。过期版本返回 HTTP 409。
+- `GET /api/studies/{id}/rollouts/{rollout}` 返回当前状态和历史。候选使用原有封存模型和校准结果。灰度指针属于该计划，可供调用方读取消费。
+
+使用 `python3 -B -m scripts.verify_workbench` 重放正常与失败场景。

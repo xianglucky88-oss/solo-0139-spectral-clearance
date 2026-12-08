@@ -135,19 +135,70 @@ def run(base, selected):
     return result
 
 
+ROLLOUT_CHECKS = ('shadow_wait', 'stage_advance', 'guardrail', 'rollback', 'shadow_receipt')
+
+
+def shadow_workflow(base):
+    bundle = call(base, '/api/example')
+    study = call(base, '/api/studies', bundle)
+    path = f"/api/studies/{study['id']}/"
+    releases = []
+    for shrinkage in (.35, .04):
+        model = call(base, path + 'fit', {'shrinkage': shrinkage})
+        calibration = call(base, path + 'calibrate', {'model_id': model['id'], 'alpha': .12})
+        releases.append(call(base, path + 'releases', {'calibration_id': calibration['id'], 'policy': POLICY})['id'])
+    incumbent, candidate = releases
+    first = dict(through=376, min_pairs=3, max_extra_errors=1, max_extra_reviews=1)
+    final = dict(first, through=394)
+    create = dict(incumbent=incumbent, candidate=candidate, stages=[first, final])
+    initial = call(base, path + 'rollouts', create)
+    route = path + "rollouts/" + initial['id']
+    assert initial['active_release'] == incumbent and initial['revision'] == 0
+    waited = call(base, route + '/observe', {'expected': 0, 'tick': first['through']})
+    assert waited['report']['reason'] == 'truth_pending' and waited['stage'] == 0
+    assert waited['active_release'] == incumbent
+    assert call(base, route + '/observe', {'expected': 1, 'tick': first['through']}) == waited
+    call(base, route + '/observe', {'expected': 0, 'tick': study['final_truth']}, expect=409)
+    call(base, route + '/observe', {'expected': 1, 'tick': first['through'] - 1}, expect=400)
+    stage_one = call(base, route + '/observe', {'expected': 1, 'tick': study['final_truth']})
+    assert stage_one['stage'] == 1 and stage_one['active_release'] == incumbent
+    promoted = call(base, route + '/observe', {'expected': 2, 'tick': study['final_truth']})
+    assert promoted['stage'] == 2 and promoted['status'] == 'promoted' and promoted['active_release'] == candidate
+    blocked = call(base, path + 'rollouts', {**create, 'stages': [dict(final, min_pairs=37)]})
+    rejected = call(base, path + 'rollouts/' + blocked['id'] + '/observe', {'expected': 0, 'tick': study['final_truth']})
+    assert rejected['status'] == 'blocked' and rejected['active_release'] == incumbent
+    assert {check['check'] for check in rejected['report']['checks']} == {'pair_support'}
+    rolled_back = call(base, route + '/rollback', {'expected': 3, 'reason': '仪器复校'})
+    assert rolled_back['status'] == 'rolled_back' and rolled_back['active_release'] == incumbent
+    assert call(base, path + 'rollouts', create) == rolled_back
+    return {'shadow_wait': waited['report']['instruments'], 'stage_advance': ['observing', 'promoted'],
+            'guardrail': rejected['report']['checks'], 'rollback': rolled_back['status'],
+            'shadow_receipt': {'route': route, 'current': rolled_back}}
+
+
 def main():
     parser = argparse.ArgumentParser(description='运行有界试批生产工作流')
-    parser.add_argument('workflow', choices=['all', *CHECKS], default='all', nargs='?')
+    parser.add_argument('workflow', choices=['all', *CHECKS, *ROLLOUT_CHECKS], default='all', nargs='?')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='spectragate-') as directory:
         database = Path(directory) / 'store.sqlite3'
         with serve(database) as base:
-            result = run(base, args.workflow)
+            result = run(base, args.workflow) if args.workflow not in ROLLOUT_CHECKS else {}
+            if args.workflow == 'all' or args.workflow in ROLLOUT_CHECKS:
+                shadow = shadow_workflow(base)
+                result.update(shadow if args.workflow == 'all' else {args.workflow: shadow[args.workflow]})
         if 'receipt' in result:
             expected = result['receipt']
             with serve(database) as base:
                 assert call(base, f"/api/releases/{expected['id']}") == expected
             result['receipt'] = '关闭服务后重新打开，封存证据完整'
+        if 'shadow_receipt' in result:
+            saved = result['shadow_receipt']
+            with serve(database) as base:
+                recovered = call(base, saved['route'])
+            assert recovered['current'] == saved['current']
+            assert [item['revision'] for item in recovered['history']] == list(range(5))
+            result['shadow_receipt'] = {'history_revisions': len(recovered['history']), 'restarted': True}
     print(json.dumps({'python': platform.python_version(), 'system': platform.system(),
                       'machine': platform.machine(), 'verified': result}, ensure_ascii=False))
 

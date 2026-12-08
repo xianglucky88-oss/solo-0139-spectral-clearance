@@ -96,6 +96,15 @@
         "spectragate/web/index.html",
         "spectragate/web/style.css"
       ]
+    },
+    {
+      "id": "shadow",
+      "responsibility": "阶段采样窗、真值观测门禁与灰度放行日志",
+      "paths": [
+        "spectragate/rollout.py",
+        "spectragate/shadow_policy.py",
+        "spectragate/rollout_state.py"
+      ]
     }
   ],
   "workflows": [
@@ -284,6 +293,91 @@
       "success": "重启仍可取得封存时的完整模型和政策",
       "failure": "未知回执返回 404",
       "verification": "python3 -B -m scripts.verify_workbench receipt"
+    },
+    {
+      "id": "shadow_wait",
+      "name": "延迟真值待齐",
+      "entry": "POST /api/studies/{id}/rollouts/{rollout}/observe",
+      "module_ids": [
+        "shadow",
+        "time",
+        "release"
+      ],
+      "steps": [
+        "按工位配对同一批预测",
+        "窗口关停但真值未齐时保留当前放行"
+      ],
+      "success": "窗口关停但真值未齐时保留当前放行",
+      "failure": "旧版本或回退时间被拒绝",
+      "verification": "python3 -B -m scripts.verify_workbench shadow_wait"
+    },
+    {
+      "id": "stage_advance",
+      "name": "配对证据推进和晋升",
+      "entry": "POST /api/studies/{id}/rollouts/{rollout}/observe",
+      "module_ids": [
+        "shadow",
+        "time",
+        "release"
+      ],
+      "steps": [
+        "逐段读封存模型和工位证据",
+        "最后阶段通过才切换候选"
+      ],
+      "success": "最后阶段通过才切换候选",
+      "failure": "前一阶段通过也不会提前切换",
+      "verification": "python3 -B -m scripts.verify_workbench stage_advance"
+    },
+    {
+      "id": "guardrail",
+      "name": "逐工位门槛",
+      "entry": "POST /api/studies/{id}/rollouts/{rollout}/observe",
+      "module_ids": [
+        "shadow",
+        "evaluation",
+        "release"
+      ],
+      "steps": [
+        "计算每个工位的支持量及净新增错误与复核",
+        "配对不足时保持原放行"
+      ],
+      "success": "配对不足时保持原放行",
+      "failure": "单工位缺证据不能被总量掩盖",
+      "verification": "python3 -B -m scripts.verify_workbench guardrail"
+    },
+    {
+      "id": "rollback",
+      "name": "晋升后回滚",
+      "entry": "POST /api/studies/{id}/rollouts/{rollout}/rollback",
+      "module_ids": [
+        "shadow",
+        "release",
+        "storage"
+      ],
+      "steps": [
+        "原子检查版本并记录回滚原因",
+        "恢复原放行并保留晋升记录"
+      ],
+      "success": "恢复原放行并保留晋升记录",
+      "failure": "未晋升不能回滚",
+      "verification": "python3 -B -m scripts.verify_workbench rollback"
+    },
+    {
+      "id": "shadow_receipt",
+      "name": "灰度计划持久化",
+      "entry": "GET /api/studies/{id}/rollouts/{rollout}",
+      "module_ids": [
+        "shadow",
+        "transport",
+        "storage"
+      ],
+      "steps": [
+        "重启 HTTP 服务并取回历史",
+        "历史按版本重放且当前指针一致"
+      ],
+      "success": "历史按版本重放且当前指针一致",
+      "failure": "其他试批不能读取该计划",
+      "verification": "python3 -B -m scripts.verify_workbench shadow_receipt"
     }
   ],
   "complexity": {
@@ -297,7 +391,12 @@
       "按时刻判断真值可见性",
       "逐工位质量门禁",
       "内容寻址封存",
-      "SQLite 持久化"
+      "SQLite 持久化",
+      "延迟真值待齐",
+      "配对证据推进和晋升",
+      "逐工位门槛",
+      "晋升后回滚",
+      "灰度计划持久化"
     ]
   }
 }

@@ -39,3 +39,11 @@
 - `transport`、`api` 处理 HTTP 和命令边界。`web` 管理交互和报告渲染。
 
 `scripts.verify_workbench` 是有界的生产接口验证命令。正式测试套件延后。
+
+## 阶段采样窗、真值观测门禁与灰度放行日志
+
+- `POST /api/studies/{id}/rollouts/{rollout}/observe` 执行延迟真值待齐。窗口关停但真值未齐时保留当前放行。边界为旧版本或回退时间被拒绝。
+- `POST /api/studies/{id}/rollouts/{rollout}/observe` 执行配对证据推进和晋升。最后阶段通过才切换候选。边界为前一阶段通过也不会提前切换。
+- `POST /api/studies/{id}/rollouts/{rollout}/observe` 执行逐工位门槛。配对不足时保持原放行。边界为单工位缺证据不能被总量掩盖。
+- `POST /api/studies/{id}/rollouts/{rollout}/rollback` 执行晋升后回滚。恢复原放行并保留晋升记录。边界为未晋升不能回滚。
+- `GET /api/studies/{id}/rollouts/{rollout}` 执行灰度计划持久化。历史按版本重放且当前指针一致。边界为其他试批不能读取该计划。
