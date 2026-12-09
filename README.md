@@ -54,3 +54,19 @@ docker run --rm --network none spectral-clearance python -m scripts.verify_workb
 - `GET /api/studies/{id}/rollouts/{rollout}` 返回当前状态和历史。候选使用原有封存模型和校准结果。灰度指针属于该计划，可供调用方读取消费。
 
 使用 `python3 -B -m scripts.verify_workbench` 重放正常与失败场景。
+
+### 登记遮蔽波段的部分光谱判定
+
+当光谱在某些波段被登记遮蔽（缺测）时，使用与完整流程并存的部分光谱工作流（左侧“遮蔽波段判定”面板或下列接口）：
+
+1. `POST /api/studies/{id}/partial-fit`（`{"shrinkage": .35}`）在完整训练光谱上拟合每材质的正则化联合高斯，封存均值、全协方差、波长网格与每波段噪声尺度，得到 `pmodel-` 标识；可用 `POST .../partial-verify` 重拟合复核。
+2. `POST .../mask-registry` 按工位登记获准的遮蔽组合（波段下标或波长）。
+3. `POST .../partial-calibrate` 对每个“工位 × 遮蔽组合”用独立校准分区在同样遮蔽下计算有限样本秩阈值；`partial-calibrate-all` 批量完成。
+4. `POST .../partial-cases` 提交一条标本光谱：`values` 与波长等长，缺测位置放 `null` 或任意占位值，`mask` 给出遮蔽下标；服务只对实测波段取高斯边缘后验（与独立参考后验绝对误差 ≤ 1e−9，占位值不影响结果），始终返回材质候选。未登记组合、缺少对应校准或校准无效时给出原因并转人工复核。每标本只允许一条光谱，重复提交返回 409。
+5. `POST .../partial-releases` 封存模型、登记簿、独立校准与判定（带 `policy` 时先过分工位×组合门禁，未过返回 409）；重启后 `GET .../specimens/{specimen}` 可按标本取回模型、候选与处置原因，`GET /api/partial-releases/{id}` 取回回执。
+
+```bash
+python3 -B -m scripts.verify_partial all
+```
+
+该命令在临时 SQLite 上经真实 HTTP 检查数值一致性、处置分支、一标本一光谱、封存重启持久化以及原完整流程回归。

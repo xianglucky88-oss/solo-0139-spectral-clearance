@@ -105,6 +105,23 @@
         "spectragate/shadow_policy.py",
         "spectragate/rollout_state.py"
       ]
+    },
+    {
+      "id": "partial",
+      "responsibility": "登记遮蔽波段的部分光谱联合高斯判定、同遮蔽独立校准、标本查询与封存",
+      "paths": [
+        "spectragate/partial.py",
+        "spectragate/partial_math.py",
+        "spectragate/partial_mask.py",
+        "spectragate/partial_model.py",
+        "spectragate/partial_registry.py",
+        "spectragate/partial_calibration.py",
+        "spectragate/partial_case.py",
+        "spectragate/partial_assessment.py",
+        "spectragate/partial_release.py",
+        "spectragate/web/partial.js",
+        "scripts/verify_partial.py"
+      ]
     }
   ],
   "workflows": [
@@ -378,6 +395,74 @@
       "success": "历史按版本重放且当前指针一致",
       "failure": "其他试批不能读取该计划",
       "verification": "python3 -B -m scripts.verify_workbench shadow_receipt"
+    },
+    {
+      "id": "partial_fit",
+      "name": "部分光谱联合高斯模型",
+      "entry": "POST /api/studies/{id}/partial-fit",
+      "module_ids": [
+        "partial",
+        "training",
+        "storage"
+      ],
+      "steps": [
+        "在完整训练光谱上拟合每材质正则化联合高斯、波长与噪声尺度",
+        "封存文档可经 partial-verify 重拟合复核"
+      ],
+      "success": "重复收缩量得到同一 pmodel 标识且参数可复核",
+      "failure": "非法收缩量或噪声尺度触发 400",
+      "verification": "python3 -B -m scripts.verify_partial all"
+    },
+    {
+      "id": "partial_mask_calibrate",
+      "name": "遮蔽组合登记与同遮蔽独立校准",
+      "entry": "POST /api/studies/{id}/mask-registry 与 /partial-calibrate",
+      "module_ids": [
+        "partial",
+        "calibration",
+        "storage"
+      ],
+      "steps": [
+        "按工位登记获准遮蔽组合并规范化内容键",
+        "每个工位×组合使用独立校准产物在同样遮蔽下取有限样本阈值"
+      ],
+      "success": "各组合阈值、秩与样本数独立可查，波长/下标拼写归一",
+      "failure": "缺少校准样本时阈值为空",
+      "verification": "python3 -B -m scripts.verify_partial all"
+    },
+    {
+      "id": "partial_case",
+      "name": "部分光谱候选与处置",
+      "entry": "POST /api/studies/{id}/partial-cases",
+      "module_ids": [
+        "partial",
+        "inference",
+        "storage"
+      ],
+      "steps": [
+        "只对实测波段取联合高斯边缘后验并稳定归一化",
+        "按登记与校准状态给出候选集合和处置原因"
+      ],
+      "success": "概率与独立边缘后验绝对误差不超过 1e-9，占位值不影响结果",
+      "failure": "未登记组合或缺校准转人工复核；重复标本返回 409",
+      "verification": "python3 -B -m scripts.verify_partial all"
+    },
+    {
+      "id": "partial_receipt",
+      "name": "部分判定封存与按标本取回",
+      "entry": "POST /api/studies/{id}/partial-releases 与 GET /api/studies/{id}/specimens/{specimen}",
+      "module_ids": [
+        "partial",
+        "release",
+        "storage"
+      ],
+      "steps": [
+        "封存模型、登记簿、独立校准与标本判定",
+        "重启后按标本查询模型、候选和处置原因"
+      ],
+      "success": "重启后查询与回执逐字段一致，原完整流程仍通过",
+      "failure": "未知标本 404；带政策门禁未过 409",
+      "verification": "python3 -B -m scripts.verify_partial all"
     }
   ],
   "complexity": {

@@ -39,6 +39,20 @@
           <div class="form-buttons"><button id="gate">检查</button><button id="seal" class="primary">封存</button></div>
           <label for="releases">放行回执</label><select id="releases"></select>
         </form>
+        <form id="partial-panel">
+          <h2>遮蔽波段判定</h2>
+          <label for="partial-shrinkage">联合高斯收缩量</label>
+          <div class="row"><input id="partial-shrinkage" type="number" min="0" max="1" step=".01" value=".35" required><button type="button" id="partial-fit-btn">训练联合模型</button></div>
+          <label for="partial-models">部分光谱模型（正则化联合高斯）</label><select id="partial-models"></select>
+          <label for="mask-instrument">工位</label><select id="mask-instrument"></select>
+          <label for="mask-indices">已登记遮蔽波段序号（0 起，逗号分隔）</label><input id="mask-indices" value="1,4" placeholder="如 1,4">
+          <div class="form-buttons"><button type="button" id="mask-register">登记组合</button><button type="button" id="partial-calibrate">同遮蔽校准</button></div>
+          <label for="case-specimen">标本编号（每标本只对应一条光谱）</label><input id="case-specimen" placeholder="spec-001">
+          <label for="case-values">反射值数组（与波长等长，缺测位置填 null 或占位值）</label>
+          <textarea id="case-values" rows="2" spellcheck="false" placeholder='[0.64, null, 0.70, 0.49, 0.33, 0.28]'></textarea>
+          <div class="form-buttons"><button id="case-submit" class="primary">提交部分光谱</button><button type="button" id="specimen-query">按标本查询</button><button type="button" id="partial-seal-btn">封存部分判定</button></div>
+          <p class="subtle" id="partial-hint">先训练模型、登记工位遮蔽组合并完成同遮蔽校准；未登记或缺校准的提交仍给出材质候选并转人工复核。</p>
+        </form>
       </aside>
       <section class="evidence" id="evidence" aria-labelledby="evidence-title">
         <div class="evidence-head"><h2 id="evidence-title">试批证据</h2><div id="evidence-actions"><button id="evaluate">试批评估</button><button id="compare">配对对比</button></div></div>

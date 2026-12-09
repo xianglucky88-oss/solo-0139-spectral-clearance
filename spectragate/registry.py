@@ -1,5 +1,6 @@
 from .calibration import calibrate
 from .fitting import fit_model
+from .partial_registry import latest_registry
 from .validation import text
 
 
@@ -28,8 +29,29 @@ def list_candidates(store, study):
         model_id = cal['model_id']
         if model_id not in known:
             known[model_id] = store.read('model', model_id, study)
+    partial_models = []
+    for identifier, _summary in store.summaries('pmodel', study):
+        doc = store.read('pmodel', identifier, study)
+        partial_models.append(dict(id=identifier, shrinkage=doc['shrinkage'],
+                                   noise_scale=doc.get('noise_scale'), bands=len(doc['bands']),
+                                   labels=[profile['label'] for profile in doc['profiles']]))
+    partial_calibrations = [dict(id=identifier, model_id=summary['model_id'],
+                                 instrument=summary['instrument'], mask_key=summary['mask_key'],
+                                 alpha=summary['alpha'], supported=summary.get('supported'))
+                            for identifier, summary in store.summaries('pcal', study)]
+    partial_releases = [dict(id=identifier, model_id=summary.get('model_id'),
+                             calibration_count=summary.get('calibration_count'),
+                             case_count=summary.get('case_count'))
+                        for identifier, summary in store.summaries('prelease', study)]
+    partial_cases = [dict(id=identifier, **summary)
+                     for identifier, summary in store.summaries('pcase', study, limit=100)]
     return {'models': [dict(id=identifier, shrinkage=model['shrinkage']) for identifier, model in known.items()],
             'calibrations': [dict(id=identifier, model_id=cal['model_id'], alpha=cal['alpha'])
                              for identifier, cal in calibrations],
             'releases': [dict(id=identifier, calibration_id=release['calibration_id']) for identifier, release in
-                         store.summaries('release', study)]}
+                         store.summaries('release', study)],
+            'partial_models': partial_models,
+            'partial_calibrations': partial_calibrations,
+            'partial_releases': partial_releases,
+            'partial_cases': partial_cases,
+            'mask_registry': latest_registry(store, study)}

@@ -12,3 +12,7 @@ class GateBlocked(InputError):
     def __init__(self, report):
         super().__init__('试批未达到放行条件')
         self.report = report
+
+
+class CaseConflict(InputError):
+    """A partial-spectrum submission violates the one-spectrum-per-specimen rule."""

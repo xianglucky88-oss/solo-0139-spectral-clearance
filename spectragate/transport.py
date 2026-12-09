@@ -2,7 +2,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 from .codec import decode, encode
-from .errors import GateBlocked, InputError, MissingArtifact
+from .errors import CaseConflict, GateBlocked, InputError, MissingArtifact
 from .rollout_state import RolloutConflict
 from .static_assets import asset
 
@@ -22,11 +22,15 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def dispatch(self):
         try:
-            path = urlsplit(self.path).path
+            parsed = urlsplit(self.path)
+            path = parsed.path
             if path.startswith('/api/'):
                 route = path[5:].split('/')
                 app = self.server.workbench
-                value = app.get(route) if self.command == 'GET' else app.post(route, self.read_json())
+                if self.command == 'GET':
+                    value = app.get(route, parsed.query)
+                else:
+                    value = app.post(route, self.read_json())
                 self.send_document(200, value)
             elif self.command == 'GET':
                 media, value = asset(path)
@@ -35,7 +39,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise MissingArtifact('没有对应的接口')
         except GateBlocked as err:
             self.send_document(409, {'error': str(err), 'qualification': err.report})
-        except RolloutConflict as err:
+        except (RolloutConflict, CaseConflict) as err:
             self.send_document(409, {'error': str(err)})
         except MissingArtifact as err:
             self.send_document(404, {'error': str(err)})
@@ -43,6 +47,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_document(400, {'error': str(err)})
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
+        except Exception as err:  # keep the workbench connection well-formed on unexpected faults
+            try:
+                self.send_document(500, {'error': f'服务内部错误：{type(err).__name__}'})
+            except Exception:
+                self.close_connection = True
 
     def read_json(self):
         if self.headers.get_content_type() != 'application/json':
