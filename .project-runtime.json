@@ -53,6 +53,22 @@
       "command": "python3 -B -m scripts.verify_workbench receipt"
     },
     {
+      "workflow_id": "specimen_calibrate",
+      "command": "python3 -B -m scripts.verify_workbench specimen_calibrate"
+    },
+    {
+      "workflow_id": "specimen_evaluate",
+      "command": "python3 -B -m scripts.verify_workbench specimen_evaluate"
+    },
+    {
+      "workflow_id": "specimen_replay",
+      "command": "python3 -B -m scripts.verify_workbench specimen_replay"
+    },
+    {
+      "workflow_id": "specimen_gate",
+      "command": "python3 -B -m scripts.verify_workbench specimen_gate"
+    },
+    {
       "workflow_id": "shadow_wait",
       "command": "python3 -B -m scripts.verify_workbench shadow_wait"
     },

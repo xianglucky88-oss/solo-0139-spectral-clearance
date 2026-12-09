@@ -66,7 +66,8 @@
         "spectragate/metrics.py",
         "spectragate/assessment.py",
         "spectragate/comparison.py",
-        "spectragate/inspection.py"
+        "spectragate/inspection.py",
+        "spectragate/specimens.py"
       ]
     },
     {
@@ -295,6 +296,81 @@
       "verification": "python3 -B -m scripts.verify_workbench receipt"
     },
     {
+      "id": "specimen_calibrate",
+      "name": "按标本校准支撑",
+      "entry": "POST /api/studies/{id}/calibrate",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "POST /calibrate 携带 granularity=specimen",
+        "同一工位同一标本的等值复扫只按一个独立标本计支撑并保留同一秩规则"
+      ],
+      "success": "复扫不增加支撑数，阈值与无复扫的按标本校准一致",
+      "failure": "非法口径返回 400，有限样本不足时阈值为空",
+      "verification": "python3 -B -m scripts.verify_workbench specimen_calibrate"
+    },
+    {
+      "id": "specimen_evaluate",
+      "name": "按标本试批处置",
+      "entry": "POST /api/studies/{id}/evaluate",
+      "module_ids": [
+        "transport",
+        "calibration",
+        "inference",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "POST /evaluate 使用按标本校准",
+        "同一工位每件标本只出具一项处置，候选为各扫描集合交集"
+      ],
+      "success": "标本统计与逐扫描基线一致，检查返回该标本各工位的全部扫描",
+      "failure": "未知标本返回 404，空交集或非唯一材质进入人工复核",
+      "verification": "python3 -B -m scripts.verify_workbench specimen_evaluate"
+    },
+    {
+      "id": "specimen_replay",
+      "name": "按标本回放覆盖",
+      "entry": "POST /api/studies/{id}/replay",
+      "module_ids": [
+        "transport",
+        "inference",
+        "evaluation",
+        "time",
+        "storage"
+      ],
+      "steps": [
+        "按截点内已采样标本聚合并按最早揭晓时刻计入真值",
+        "真值公布前后看到新增覆盖，重复回放不重复计数"
+      ],
+      "success": "已计入标本不因再次扫描或重复回放增加覆盖计数",
+      "failure": "截点内无可计入标本时覆盖率为空",
+      "verification": "python3 -B -m scripts.verify_workbench specimen_replay"
+    },
+    {
+      "id": "specimen_gate",
+      "name": "按标本门禁与封存",
+      "entry": "POST /api/studies/{id}/releases",
+      "module_ids": [
+        "transport",
+        "release",
+        "evaluation",
+        "storage"
+      ],
+      "steps": [
+        "按调用方质量门限在标本口径下重算门禁",
+        "min_rows 约束每工位最少标本数，回执保存口径与证据"
+      ],
+      "success": "通过门禁封存且重复请求得到同一回执",
+      "failure": "标本支撑不足时阻断并返回 409",
+      "verification": "python3 -B -m scripts.verify_workbench specimen_gate"
+    },
+    {
       "id": "shadow_wait",
       "name": "延迟真值待齐",
       "entry": "POST /api/studies/{id}/rollouts/{rollout}/observe",
@@ -396,7 +472,10 @@
       "配对证据推进和晋升",
       "逐工位门槛",
       "晋升后回滚",
-      "灰度计划持久化"
+      "灰度计划持久化",
+      "按标本独立计数的校准支撑",
+      "复扫交集候选与单项处置",
+      "按标本回放覆盖与幂等计数"
     ]
   }
 }

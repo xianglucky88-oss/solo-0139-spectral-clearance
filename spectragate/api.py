@@ -6,7 +6,6 @@ from .rollout import ShadowRollout
 from .study import describe
 from .validation import fields, text
 
-
 class Workbench:
     def __init__(self, store):
         self.store = store
@@ -47,8 +46,9 @@ class Workbench:
                 fields(body, ('shrinkage',))
                 return registry.training(self.store, study, bundle, body['shrinkage'])
             case 'calibrate':
-                fields(body, ('model_id', 'alpha'))
-                return registry.calibration_run(self.store, study, bundle, body['model_id'], body['alpha'])
+                fields(body, ('model_id', 'alpha'), ('granularity',))
+                return registry.calibration_run(self.store, study, bundle, body['model_id'], body['alpha'],
+                                                body.get('granularity'))
             case 'compare':
                 fields(body, ('left', 'right'))
                 left = registry.resolve_pair(self.store, study, body['left'])
@@ -61,7 +61,7 @@ class Workbench:
             case 'inspect':
                 fields(body, ('calibration_id', 'sample_id'))
                 pair = registry.resolve_pair(self.store, study, body['calibration_id'])
-                return inspection.inspect_sample(bundle, *pair, text(body['sample_id'], '样本编号'))
+                return inspection.inspect(bundle, *pair, text(body['sample_id'], '样本编号'))
             case 'replay':
                 fields(body, ('calibration_id', 'tick'))
                 pair = registry.resolve_pair(self.store, study, body['calibration_id'])

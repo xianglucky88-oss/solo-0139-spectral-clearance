@@ -17,6 +17,19 @@ function cards(summary) {
   return box;
 }
 
+function specimenCards(summary) {
+  const uncovered = summary.eligible - summary.covered;
+  const box = el('div', null, 'cards');
+  for (const [name, value] of [['有真值且具备校准支撑', String(summary.eligible)],
+    ['未覆盖标本', String(uncovered)], ['覆盖率', percentage(summary.coverage)],
+    ['标本 / 已见真值', `${summary.samples} / ${summary.observed}`]]) {
+    const card = el('div');
+    card.append(el('span', name), el('strong', value));
+    box.append(card);
+  }
+  return box;
+}
+
 function groupRows(report) {
   return Object.entries(report.instruments).map(([name, stats]) => [name, `${stats.observed}/${stats.samples}`,
     percentage(stats.coverage), percentage(stats.review_rate), percentage(stats.automatic_accuracy)]);
@@ -33,6 +46,25 @@ export function reportView(report, title, inspect) {
       return [open, sample.instrument, sample.labels.join('、') || '∅', routes[sample.route], sample.truth ?? '待回报'];
     });
     frag.append(el('h3', '样本判定'), table(['试料', '工位', '预测集合', '去向', '真值'], items));
+  }
+  return frag;
+}
+
+export function specimenView(report, title, inspect) {
+  const frag = document.createDocumentFragment();
+  frag.append(el('h3', title), specimenCards(report.overall),
+    el('h3', '分工位证据（按独立标本计数）'),
+    table(['工位', '有真值/标本', '覆盖率', '复核率', '自动准确率'], groupRows(report)));
+  if (report.specimens?.length) {
+    const items = report.specimens.map(specimen => {
+      const open = el('button', specimen.specimen);
+      open.type = 'button';
+      open.addEventListener('click', () => inspect(specimen));
+      return [open, specimen.instrument, specimen.scan_count, specimen.labels.join('、') || '∅',
+        routes[specimen.route], specimen.truth ?? '待回报'];
+    });
+    frag.append(el('h3', '标本处置（同一工位每件标本一项）'),
+      table(['标本', '工位', '有效扫描', '候选材质', '去向', '真值'], items));
   }
   return frag;
 }
@@ -58,7 +90,9 @@ export function gateView(gate, receipt) {
     download.download = `${receipt.id}.json`;
     frag.append(download);
   }
-  frag.append(reportView(gate.metrics, gate.passed ? '达到放行条件' : '放行受阻'));
+  const title = gate.passed ? '达到放行条件' : '放行受阻';
+  frag.append(gate.metrics.granularity === 'specimen'
+    ? specimenView(gate.metrics, title) : reportView(gate.metrics, title));
   if (gate.reasons.length) {
     const list = el('ul', null, 'gate-reasons');
     gate.reasons.forEach(reason => list.append(el('li', `${reason.instrument} · ${reasons[reason.check]}`, 'blocked')));

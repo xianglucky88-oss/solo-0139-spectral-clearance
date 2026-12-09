@@ -1,13 +1,21 @@
-from .assessment import assessment, trial_predictions
+from .assessment import assessment, specimen_assessment, trial_predictions
 from .documents import release_document
 from .errors import GateBlocked
 from .qualification import qualify
 from .registry import resolve_pair
+from .specimens import calibration_granularity
+
+
+def _report(bundle, model, calibration):
+    rows, predictions = trial_predictions(bundle, model, calibration)
+    if calibration_granularity(calibration) == 'specimen':
+        return dict(granularity='specimen', **specimen_assessment(rows, predictions))
+    return dict(granularity='sample', **assessment(rows, predictions))
 
 
 def preview(store, study, bundle, calibration_id, policy):
     model, calibration = resolve_pair(store, study, calibration_id)
-    report = assessment(*trial_predictions(bundle, model, calibration))
+    report = _report(bundle, model, calibration)
     return qualify(report, policy), model, calibration
 
 

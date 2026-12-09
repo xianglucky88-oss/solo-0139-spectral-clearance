@@ -1,5 +1,6 @@
 """Exercise the browser's production HTTP operations with a local temporary store."""
 import argparse
+import copy
 import json
 import platform
 import tempfile
@@ -9,10 +10,30 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from spectragate.assessment import trial_predictions
+from spectragate.calibration import calibrate
+from spectragate.fitting import fit_model
 from spectragate.server import make_server
+from spectragate.specimens import specimen_units
 
 POLICY = dict(min_coverage=.8, max_review_rate=.55, min_automatic_accuracy=.8, min_rows=12)
 CHECKS = ('import', 'fit', 'calibrate', 'evaluate', 'inspect', 'compare', 'replay', 'gate', 'seal', 'receipt')
+SPECIMEN_CHECKS = ('specimen_calibrate', 'specimen_evaluate', 'specimen_replay', 'specimen_gate')
+
+
+def duplicated_rescans(bundle):
+    """校准与试批的每条观测追加一份等值复扫：新编号、同一标本/工位/真值。"""
+    data = copy.deepcopy(bundle)
+    twins = []
+    for row in data['samples']:
+        if row['split'] in ('calibration', 'trial'):
+            twin = dict(row)
+            twin['id'] = row['id'] + '-rescan'
+            twin['acquired'] += 1
+            twin['revealed'] += 1
+            twins.append(twin)
+    data['samples'] = data['samples'] + twins
+    return data
 
 
 @contextmanager
@@ -176,17 +197,106 @@ def shadow_workflow(base):
             'shadow_receipt': {'route': route, 'current': rolled_back}}
 
 
+def specimen_workflow(base):
+    bundle = call(base, '/api/example')
+    study = call(base, '/api/studies', duplicated_rescans(bundle))
+    path = f"/api/studies/{study['id']}/"
+    assert study['splits'] == {'calibration': 228, 'train': 108, 'trial': 144}
+    assert study['specimen_splits'] == {'calibration': 114, 'train': 108, 'trial': 72}
+    model = call(base, path + 'fit', {'shrinkage': .35})
+    call(base, path + 'calibrate',
+         {'model_id': model['id'], 'alpha': .12, 'granularity': 'board'}, expect=400)
+    scan_cal = call(base, path + 'calibrate', {'model_id': model['id'], 'alpha': .12})
+    spec_cal = call(base, path + 'calibrate',
+                    {'model_id': model['id'], 'alpha': .12, 'granularity': 'specimen'})
+    result = {}
+    assert scan_cal['granularity'] == 'sample' and spec_cal['granularity'] == 'specimen'
+    scan_support = {name: rule['samples'] for name, rule in scan_cal['groups'].items()}
+    spec_support = {name: rule['samples'] for name, rule in spec_cal['groups'].items()}
+    assert scan_support == {'折镜台': 114, '棱镜台': 114}
+    assert spec_support == {'折镜台': 57, '棱镜台': 57}
+    # 同一标本的等值复扫不改变按标本口径的阈值与秩。
+    baseline = call(base, '/api/studies', bundle)
+    base_model = call(base, f"/api/studies/{baseline['id']}/fit", {'shrinkage': .35})
+    base_cal = call(base, f"/api/studies/{baseline['id']}/calibrate",
+                    {'model_id': base_model['id'], 'alpha': .12, 'granularity': 'specimen'})
+    assert {name: (rule['rank'], rule['threshold']) for name, rule in spec_cal['groups'].items()} == \
+        {name: (rule['rank'], rule['threshold']) for name, rule in base_cal['groups'].items()}
+    result['specimen_calibrate'] = {'scan': scan_support, 'specimen': spec_support}
+
+    scan_report = call(base, path + 'evaluate', {'calibration_id': scan_cal['id']})
+    spec_report = call(base, path + 'evaluate', {'calibration_id': spec_cal['id']})
+    assert scan_report['granularity'] == 'sample' and len(scan_report['samples']) == 144
+    assert spec_report['granularity'] == 'specimen' and spec_report['overall']['samples'] == 72
+    assert all(item['scan_count'] == 2 for item in spec_report['specimens'])
+    keys = [(item['instrument'], item['specimen']) for item in spec_report['specimens']]
+    assert len(keys) == len(set(keys))
+    baseline_report = call(base, f"/api/studies/{baseline['id']}/evaluate",
+                           {'calibration_id': base_cal['id']})
+    assert spec_report['overall'] == baseline_report['overall']
+    assert spec_report['instruments'] == baseline_report['instruments']
+    detail = call(base, path + 'inspect',
+                  {'calibration_id': spec_cal['id'], 'sample_id': spec_report['specimens'][0]['specimen']})
+    assert detail['granularity'] == 'specimen'
+    assert all(unit['scan_count'] == len(unit['scans']) == 2 for unit in detail['units'])
+    call(base, path + 'inspect', {'calibration_id': spec_cal['id'], 'sample_id': 'missing'}, expect=404)
+    result['specimen_evaluate'] = {'specimens': spec_report['overall']['samples'],
+                                   'scans': scan_report['overall']['samples']}
+
+    early = call(base, path + 'replay', {'calibration_id': spec_cal['id'], 'tick': study['earliest_trial']})
+    late = call(base, path + 'replay',
+                {'calibration_id': spec_cal['id'], 'tick': study['final_truth'] + 2})
+    assert early['granularity'] == 'specimen' and early['issued_scans'] == 3
+    assert early['overall']['coverage'] is None and early['overall']['observed'] == 0
+    assert late['issued'] == 72 and late['issued_scans'] == 144
+    assert late['overall'] == spec_report['overall']
+    # 重复回放同一截点不增加任何已计入标本。
+    assert call(base, path + 'replay',
+                {'calibration_id': spec_cal['id'], 'tick': study['final_truth'] + 2}) == late
+    result['specimen_replay'] = {'early_observed': early['overall']['observed'],
+                                 'late_observed': late['overall']['observed']}
+
+    gate = call(base, path + 'gate', {'calibration_id': spec_cal['id'], 'policy': POLICY})
+    assert gate['passed'] and gate['metrics']['granularity'] == 'specimen'
+    blocked = call(base, path + 'gate',
+                   {'calibration_id': spec_cal['id'], 'policy': {**POLICY, 'min_rows': 73}})
+    assert not blocked['passed'] and any(item['check'] == 'trial_support' for item in blocked['reasons'])
+    receipt = call(base, path + 'releases', {'calibration_id': spec_cal['id'], 'policy': POLICY})
+    assert receipt['qualification']['metrics']['granularity'] == 'specimen'
+    assert call(base, f"/api/releases/{receipt['id']}") == receipt
+    result['specimen_gate'] = {'passed': gate['passed'], 'receipt': receipt['id']}
+
+    # 白盒：候选材质必须与同一标本的每一份扫描相容；空交集或非唯一材质进入复核。
+    duplicated = duplicated_rescans(bundle)
+    fitted = fit_model(study['id'], duplicated, .35)
+    calibrated = calibrate(study['id'], duplicated, model['id'], fitted, .12, 'specimen')
+    rows, predictions = trial_predictions(duplicated, fitted, calibrated)
+    units = specimen_units(predictions)
+    assert all(unit['scan_count'] == 2 for unit in units)
+    for unit in units:
+        expected = set(unit['scans'][0]['labels'])
+        for scan in unit['scans'][1:]:
+            expected &= set(scan['labels'])
+        assert set(unit['labels']) == expected
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description='运行有界试批生产工作流')
-    parser.add_argument('workflow', choices=['all', *CHECKS, *ROLLOUT_CHECKS], default='all', nargs='?')
+    parser.add_argument('workflow', choices=['all', *CHECKS, *ROLLOUT_CHECKS, *SPECIMEN_CHECKS],
+                        default='all', nargs='?')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='spectragate-') as directory:
         database = Path(directory) / 'store.sqlite3'
         with serve(database) as base:
-            result = run(base, args.workflow) if args.workflow not in ROLLOUT_CHECKS else {}
+            grouped = args.workflow in ROLLOUT_CHECKS + SPECIMEN_CHECKS
+            result = {} if grouped else run(base, args.workflow)
             if args.workflow == 'all' or args.workflow in ROLLOUT_CHECKS:
                 shadow = shadow_workflow(base)
                 result.update(shadow if args.workflow == 'all' else {args.workflow: shadow[args.workflow]})
+            if args.workflow == 'all' or args.workflow in SPECIMEN_CHECKS:
+                specimen = specimen_workflow(base)
+                result.update(specimen if args.workflow == 'all' else {args.workflow: specimen[args.workflow]})
         if 'receipt' in result:
             expected = result['receipt']
             with serve(database) as base:

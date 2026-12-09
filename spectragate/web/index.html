@@ -25,7 +25,9 @@
         <form id="calibrate">
           <h2>仪器校准</h2>
           <label for="alpha">容许失覆盖率</label><div class="row"><input id="alpha" type="number" min=".01" max=".5" step=".01" value=".12" required><button>校准</button></div>
+          <label for="granularity">统计口径</label><select id="granularity"><option value="sample">逐扫描（每条观测计数）</option><option value="specimen">按标本（每件标本一项处置）</option></select>
           <label for="calibrations">当前校准</label><select id="calibrations"></select>
+          <p id="calibration-mode" class="subtle" hidden></p>
           <label for="compare-choice">对照校准</label><select id="compare-choice"></select>
         </form>
         <form id="qualify">
