@@ -13,6 +13,8 @@ from spectragate.server import make_server
 
 POLICY = dict(min_coverage=.8, max_review_rate=.55, min_automatic_accuracy=.8, min_rows=12)
 CHECKS = ('import', 'fit', 'calibrate', 'evaluate', 'inspect', 'compare', 'replay', 'gate', 'seal', 'receipt')
+UNIT_CHECKS = ('mixed_units', 'unit_pending', 'release_judge')
+PROB_TOLERANCE = 1e-8
 
 
 @contextmanager
@@ -176,17 +178,216 @@ def shadow_workflow(base):
             'shadow_receipt': {'route': route, 'current': rolled_back}}
 
 
+def _notated_bundle(base, name, mode, pending_ids=()):
+    """Build a re-notated copy of the demo bundle.
+
+    mode='decimal' keeps numeric fractions; 'percent' declares percent per row and scales values;
+    'mixed' alternates decimal / percent / string-percent; pending_ids carry an explicit null unit.
+    """
+    bundle = json.loads(json.dumps(base))
+    bundle['name'] = name
+    pending = set(pending_ids)
+    for index, row in enumerate(bundle['samples']):
+        original = base['samples'][index]
+        if row['id'] in pending:
+            row['unit'] = None
+            continue
+        if mode == 'percent' or (mode == 'mixed' and index % 2 == 0):
+            row['unit'] = 'percent'
+            row['values'] = [round(value * 100, 5) for value in original['values']]
+        else:
+            row['unit'] = 'decimal'
+            row['values'] = list(original['values'])
+    if mode == 'mixed':
+        spelled = next(row for row in bundle['samples'] if row.get('unit') == 'percent')
+        spelled['values'] = [f'{value:g}%' for value in spelled['values']]
+    return bundle
+
+
+def _full_pipeline(base, bundle, policy):
+    study = call(base, '/api/studies', bundle)
+    prefix = f"/api/studies/{study['id']}/"
+    fit = call(base, prefix + 'fit', {'shrinkage': .35})
+    cal = call(base, prefix + 'calibrate', {'model_id': fit['id'], 'alpha': .12})
+    report = call(base, prefix + 'evaluate', {'calibration_id': cal['id']})
+    gate = call(base, prefix + 'gate', {'calibration_id': cal['id'], 'policy': policy})
+    return study, fit, cal, report, gate
+
+
+def unit_workflow(base):
+    demo = call(base, '/api/example')
+    result = {}
+
+    # 1. Mixed notations produce the same physical readings, routes and probabilities as decimal.
+    decimal_bundle = _notated_bundle(demo, '统一小数读数', 'decimal')
+    percent_bundle = _notated_bundle(demo, '百分数读数', 'percent')
+    mixed_bundle = _notated_bundle(demo, '小数与百分数混用', 'mixed')
+    decimal_study, dec_fit, dec_cal, dec_report, dec_gate = _full_pipeline(base, decimal_bundle, POLICY)
+    pct_study, pct_fit, pct_cal, pct_report, _ = _full_pipeline(base, percent_bundle, POLICY)
+    mix_study, mix_fit, mix_cal, mix_report, mix_gate = _full_pipeline(base, mixed_bundle, POLICY)
+
+    # Raw readings and units survive persistence and can be read back per spectrum.
+    samples = call(base, f"/api/studies/{mix_study['id']}/samples")['samples']
+    by_id = {row['id']: row for row in samples}
+    percent_row = next(row for row in samples if row['unit'] == 'percent')
+    string_row = next(row for row in samples if any(isinstance(v, str) for v in row['raw_values']))
+    assert all(isinstance(v, str) and v.endswith('%') for v in string_row['raw_values'])
+    assert percent_row['status'] == 'declared' and string_row['unit'] == 'percent'
+    assert mix_study['unit_summary']['counts']['decimal'] + mix_study['unit_summary']['counts']['percent'] == len(samples)
+    result['mixed_units'] = {'units': mix_study['unit_summary']['counts'],
+                             'raw_reading_example': percent_row['raw_values'][:2]}
+
+    # Same physical inputs -> identical routes, release status; probabilities within 1e-8.
+    for label, report in (('percent', pct_report), ('mixed', mix_report)):
+        assert [s['route'] for s in report['samples']] == [s['route'] for s in dec_report['samples']], label
+        assert [s['labels'] for s in report['samples']] == [s['labels'] for s in dec_report['samples']], label
+        for left, right in zip(report['samples'], dec_report['samples'], strict=True):
+            for material, probability in left['probabilities'].items():
+                assert abs(probability - right['probabilities'][material]) <= PROB_TOLERANCE, (label, left['id'])
+    assert mix_gate['passed'] == dec_gate['passed']
+    dec_receipt = call(base, f"/api/studies/{decimal_study['id']}/releases",
+                       {'calibration_id': dec_cal['id'], 'policy': POLICY})
+    mix_receipt = call(base, f"/api/studies/{mix_study['id']}/releases",
+                       {'calibration_id': mix_cal['id'], 'policy': POLICY})
+    assert dec_receipt['qualification']['passed'] == mix_receipt['qualification']['passed']
+    assert dec_receipt['qualification']['metrics']['overall']['routes'] == \
+        mix_receipt['qualification']['metrics']['overall']['routes']
+    result['mixed_units']['max_probability_error'] = max(
+        abs(a['probabilities'][key] - b['probabilities'][key])
+        for a, b in zip(mix_report['samples'], dec_report['samples'], strict=True)
+        for key in a['probabilities'])
+
+    # Scaler and class parameters are numerically equal across unit spellings.
+    dec_scaler, mix_scaler = dec_fit['scaler'], mix_fit['scaler']
+    for a, b in zip(dec_scaler['centers'], mix_scaler['centers'], strict=True):
+        assert abs(a - b) <= PROB_TOLERANCE
+    for a, b in zip(dec_scaler['scales'], mix_scaler['scales'], strict=True):
+        assert abs(a - b) <= PROB_TOLERANCE
+
+    # Bundle-level default unit applies to rows that omit their own unit; explicit null still pending.
+    default_bundle = json.loads(json.dumps(percent_bundle))
+    default_bundle['name'] = '包级百分数默认单位'
+    default_bundle['unit'] = 'percent'
+    null_row = default_bundle['samples'][5]
+    null_row['unit'] = None
+    for row in default_bundle['samples']:
+        if row is not null_row and 'unit' in row:
+            del row['unit']
+    default_study = call(base, '/api/studies', default_bundle)
+    default_samples = call(base, f"/api/studies/{default_study['id']}/samples")['samples']
+    assert all(row['unit'] == 'percent' for row in default_samples if row['id'] != null_row['id'])
+    assert next(row for row in default_samples if row['id'] == null_row['id'])['status'] == 'pending'
+    # Legacy bundle without any unit field keeps reading as decimal.
+    legacy = json.loads(json.dumps(demo))
+    assert 'unit' not in legacy
+    legacy_study = call(base, '/api/studies', legacy)
+    assert legacy_study['unit_summary']['counts'] == {'decimal': len(legacy['samples']), 'percent': 0, 'pending': 0}
+    result['mixed_units']['bundle_default_unit'] = 'percent'
+
+    # 2. Explicitly undeclared spectra stay pending, block training and block automatic release.
+    train_pending = demo['samples'][0]['id']
+    cal_pending = next(row['id'] for row in demo['samples'] if row['split'] == 'calibration')
+    trial_pending = next(row['id'] for row in demo['samples'] if row['split'] == 'trial')
+    pending_bundle = _notated_bundle(demo, '含待确认单位光谱', 'decimal',
+                                     pending_ids=(train_pending, cal_pending, trial_pending))
+    pending_study = call(base, '/api/studies', pending_bundle)
+    assert set(pending_study['unit_summary']['pending_samples']) == {train_pending, cal_pending, trial_pending}
+    pending_prefix = f"/api/studies/{pending_study['id']}/"
+    call(base, pending_prefix + 'fit', {'shrinkage': .35}, expect=400)
+    # Confirm the training spectrum; training then works, but the calibration spectrum still blocks it.
+    confirmed = call(base, pending_prefix + 'units', {'sample_id': train_pending, 'unit': 'decimal'})
+    assert confirmed['status'] == 'confirmed'
+    call(base, pending_prefix + 'units', {'sample_id': train_pending, 'unit': 'decimal'}, expect=400)
+    fit = call(base, pending_prefix + 'fit', {'shrinkage': .35})
+    call(base, pending_prefix + 'calibrate', {'model_id': fit['id'], 'alpha': .12}, expect=400)
+    call(base, pending_prefix + 'units', {'sample_id': cal_pending, 'unit': 'percent'})
+    cal = call(base, pending_prefix + 'calibrate', {'model_id': fit['id'], 'alpha': .12})
+    call(base, pending_prefix + 'evaluate', {'calibration_id': cal['id']})
+    # Confirming the last pending spectrum clears the unit gate.
+    call(base, pending_prefix + 'units', {'sample_id': trial_pending, 'unit': 'decimal'})
+    cleared_gate = call(base, pending_prefix + 'gate', {'calibration_id': cal['id'], 'policy': POLICY})
+    assert all(reason['check'] != 'unit_pending' for reason in cleared_gate['reasons'])
+    # Reopen a fresh pending study to verify the pending route blocks sealing.
+    blocked_bundle = _notated_bundle(demo, '试批含未确认光谱', 'decimal', pending_ids=(trial_pending,))
+    blocked_study = call(base, '/api/studies', blocked_bundle)
+    blocked_prefix = f"/api/studies/{blocked_study['id']}/"
+    bfit = call(base, blocked_prefix + 'fit', {'shrinkage': .35})
+    bcal = call(base, blocked_prefix + 'calibrate', {'model_id': bfit['id'], 'alpha': .12})
+    blocked_gate = call(base, blocked_prefix + 'gate', {'calibration_id': bcal['id'], 'policy': POLICY})
+    assert not blocked_gate['passed']
+    assert any(reason['check'] == 'unit_pending' for reason in blocked_gate['reasons'])
+    call(base, blocked_prefix + 'releases', {'calibration_id': bcal['id'], 'policy': POLICY}, expect=409)
+    pending_sample = next(s for s in call(base, blocked_prefix + 'evaluate',
+                                          {'calibration_id': bcal['id']})['samples']
+                          if s['id'] == trial_pending)
+    assert pending_sample['route'] == 'unit_pending' and pending_sample['probabilities'] == {}
+    detail = call(base, blocked_prefix + 'inspect',
+                  {'calibration_id': bcal['id'], 'sample_id': trial_pending})
+    assert detail['route'] == 'unit_pending' and detail['unit_status'] == 'pending'
+    assert detail['raw_values'] == next(r for r in blocked_bundle['samples'] if r['id'] == trial_pending)['values']
+    result['unit_pending'] = {'gate_reasons': sorted({r['check'] for r in blocked_gate['reasons']}),
+                              'confirmed': [train_pending, cal_pending, trial_pending],
+                              'study_id': pending_study['id']}
+
+    # 3. After the study data is taken offline, the sealed receipt alone judges new spectra,
+    #    and the original receipt remains byte-for-byte unchanged.
+    receipt_before = json.dumps(dec_receipt, sort_keys=True, ensure_ascii=False)
+    trial_row = next(row for row in demo['samples'] if row['split'] == 'trial')
+    judge_payload = {
+        'sealed_unit': 'decimal',
+        'samples': [
+            {'id': 'new-decimal', 'instrument': trial_row['instrument'],
+             'values': list(trial_row['values']), 'unit': 'decimal'},
+            {'id': 'new-percent', 'instrument': trial_row['instrument'],
+             'values': [round(v * 100, 5) for v in trial_row['values']], 'unit': 'percent'},
+            {'id': 'new-string', 'instrument': trial_row['instrument'],
+             'values': [f'{v * 100:g}%' for v in trial_row['values']], 'unit': 'percent'},
+        ],
+    }
+    judged = call(base, f"/api/releases/{dec_receipt['id']}/judge", judge_payload)
+    routes = {row['id']: row['route'] for row in judged['samples']}
+    assert len({row['route'] for row in judged['samples']}) == 1
+    assert all(abs(a['probabilities'][key] - b['probabilities'][key]) <= PROB_TOLERANCE
+               for a, b in zip(judged['samples'], judged['samples'][1:])
+               for key in a['probabilities'])
+    # Percent-sealed receipt: callers may declare the archived unit and still pass percent readings.
+    pct_receipt = call(base, f"/api/studies/{pct_study['id']}/releases",
+                       {'calibration_id': pct_cal['id'], 'policy': POLICY})
+    pct_judged = call(base, f"/api/releases/{pct_receipt['id']}/judge", {
+        'sealed_unit': 'percent',
+        'samples': [{'id': 'archived-percent', 'instrument': trial_row['instrument'],
+                     'values': [round(v * 100, 5) for v in trial_row['values']], 'unit': 'percent'}]})
+    assert pct_judged['samples'][0]['route'] == judged['samples'][0]['route']
+    assert all(abs(pct_judged['samples'][0]['probabilities'][key] - judged['samples'][0]['probabilities'][key])
+               <= PROB_TOLERANCE for key in judged['samples'][0]['probabilities'])
+    # New spectra without a unit stay pending and never auto-release through the receipt.
+    unresolved = call(base, f"/api/releases/{dec_receipt['id']}/judge", {
+        'sealed_unit': 'decimal',
+        'samples': [{'id': 'new-unknown', 'instrument': trial_row['instrument'],
+                     'values': list(trial_row['values']), 'unit': None}]})
+    assert unresolved['samples'][0]['route'] == 'unit_pending'
+    assert call(base, f"/api/releases/{dec_receipt['id']}") == dec_receipt
+    assert json.dumps(call(base, f"/api/releases/{dec_receipt['id']}"),
+                      sort_keys=True, ensure_ascii=False) == receipt_before
+    result['release_judge'] = {'routes': routes, 'sealed_unit': judged['sealed_unit'],
+                               'receipt_unchanged': True}
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description='运行有界试批生产工作流')
-    parser.add_argument('workflow', choices=['all', *CHECKS, *ROLLOUT_CHECKS], default='all', nargs='?')
+    parser.add_argument('workflow', choices=['all', *CHECKS, *ROLLOUT_CHECKS, *UNIT_CHECKS], default='all', nargs='?')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='spectragate-') as directory:
         database = Path(directory) / 'store.sqlite3'
         with serve(database) as base:
-            result = run(base, args.workflow) if args.workflow not in ROLLOUT_CHECKS else {}
+            result = run(base, args.workflow) if args.workflow not in ROLLOUT_CHECKS + UNIT_CHECKS else {}
             if args.workflow == 'all' or args.workflow in ROLLOUT_CHECKS:
                 shadow = shadow_workflow(base)
                 result.update(shadow if args.workflow == 'all' else {args.workflow: shadow[args.workflow]})
+            if args.workflow == 'all' or args.workflow in UNIT_CHECKS:
+                units = unit_workflow(base)
+                result.update(units if args.workflow == 'all' else {args.workflow: units[args.workflow]})
         if 'receipt' in result:
             expected = result['receipt']
             with serve(database) as base:
@@ -199,6 +400,20 @@ def main():
             assert recovered['current'] == saved['current']
             assert [item['revision'] for item in recovered['history']] == list(range(5))
             result['shadow_receipt'] = {'history_revisions': len(recovered['history']), 'restarted': True}
+        if args.workflow in ('all', *UNIT_CHECKS):
+            with serve(database) as base:
+                assert call(base, '/api/studies')  # studies remain readable
+                if 'unit_pending' in result:
+                    info = result['unit_pending']
+                    rows = call(base, f"/api/studies/{info['study_id']}/samples")['samples']
+                    by_id = {row['id']: row for row in rows}
+                    for sample_id in info['confirmed']:
+                        assert by_id[sample_id]['status'] == 'declared'
+                        assert by_id[sample_id]['raw_values'] is not None
+                    description = call(base, f"/api/studies/{info['study_id']}")
+                    assert all(sample_id not in description['unit_summary']['pending_samples']
+                               for sample_id in info['confirmed'])
+                    result['unit_pending']['restarted'] = True
     print(json.dumps({'python': platform.python_version(), 'system': platform.system(),
                       'machine': platform.machine(), 'verified': result}, ensure_ascii=False))
 

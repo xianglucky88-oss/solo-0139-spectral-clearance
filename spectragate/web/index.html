@@ -15,6 +15,28 @@
       <div class="import-actions"><button type="button" id="example">载入演示试批</button><label class="upload">导入光谱包<input type="file" id="file" accept="application/json,.json"></label></div>
     </section>
     <div class="study-line"><label for="studies">已导入试批</label><select id="studies"><option value="">选择试批</option></select><output id="status" role="status" aria-live="polite"></output></div>
+    <div class="study-line"><span id="unit-summary" class="unit-summary"></span></div>
+    <form id="unit-confirm" class="unit-confirm">
+      <h2>待确认读数单位</h2>
+      <div class="row">
+        <label for="pending-sample">光谱编号<input id="pending-sample" type="text" placeholder="micro-0001" required></label>
+        <label for="pending-unit">读数单位
+          <select id="pending-unit" required><option value="decimal">小数（0.125）</option><option value="percent">百分数（12.5%）</option></select>
+        </label>
+        <button type="submit">确认单位</button>
+      </div>
+    </form>
+    <form id="judge" class="unit-confirm">
+      <h2>封存回执离线判定</h2>
+      <div class="row">
+        <label for="judge-release">放行回执<input id="judge-release" type="text" placeholder="release-…" required></label>
+        <label for="judge-unit">封存读数单位
+          <select id="judge-unit" required><option value="decimal">小数（0.125）</option><option value="percent">百分数（12.5%）</option></select>
+        </label>
+        <label for="judge-sample">待判定光谱（JSON）<input id="judge-sample" type="text" placeholder='[{"id":"s1","instrument":"棱镜台","values":[0.6,0.7],"unit":"decimal"}]' required></label>
+        <button type="submit">判定</button>
+      </div>
+    </form>
     <div class="desk">
       <aside class="controls" aria-label="模型与校准设置">
         <form id="fit">

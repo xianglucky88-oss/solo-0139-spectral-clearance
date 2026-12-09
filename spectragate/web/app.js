@@ -1,6 +1,6 @@
 import {byId as $, options} from './dom.js';
 import {request} from './http.js';
-import {comparisonView, gateView, reportView} from './results.js';
+import {comparisonView, gateView, judgeView, reportView} from './results.js';
 import {spectrumView} from './spectrum.js';
 
 let study;
@@ -16,6 +16,7 @@ function renderStudy(next, modelId, calibrationId) {
   $('study-title').textContent = next.name;
   $('study-info').textContent = `训练 ${next.splits.train} · 校准 ${next.splits.calibration} · 试批 ${next.splits.trial} · ${next.bands.length} 波段`;
   $('tick-bounds').textContent = `采样起点 ${next.earliest_trial} · 全部真值到达 ${next.final_truth}`;
+  renderUnitSummary(next);
   if (changed) $('tick').value = next.earliest_trial;
   options($('models'), next.models.map(item => ({id: item.id, label: `收缩量 ${item.shrinkage} · ${item.id.slice(6, 14)}`})), '选择模型', modelId);
   const choices = next.calibrations.map(item => ({id: item.id, label: `失覆盖率 ${item.alpha} · ${item.id.slice(4, 12)}`}));
@@ -23,6 +24,17 @@ function renderStudy(next, modelId, calibrationId) {
   options($('compare-choice'), choices, '选择对照');
   options($('releases'), next.releases.map(item => ({id: item.id, label: item.id.slice(8, 20)})), '打开已封存回执');
   if (changed) clearEvidence('选择候选模型与校准，开始试批评估。');
+}
+
+function renderUnitSummary(next) {
+  const counts = next.unit_summary?.counts;
+  const pending = next.unit_summary?.pending_samples ?? [];
+  const unitLabel = {decimal: '小数', percent: '百分数', pending: '待确认'};
+  $('unit-summary').textContent = counts
+    ? `读数单位：小数 ${counts.decimal} 条 · 百分数 ${counts.percent} 条 · 待确认 ${counts.pending} 条`
+      + (pending.length ? `（${pending.slice(0, 6).join('、')}${pending.length > 6 ? ' 等' : ''}）` : '')
+    : '';
+  $('pending-sample').value = pending[0] ?? '';
 }
 
 function clearEvidence(message) {
@@ -161,4 +173,22 @@ $('releases').onchange = () => {
     show(gateView(result.qualification, result));
   });
 };
+submit('unit-confirm', '读数单位已确认', async () => {
+  const sample_id = $('pending-sample').value.trim();
+  const unit = $('pending-unit').value;
+  await request(endpoint('units'), {sample_id, unit});
+  renderStudy(await request(`studies/${study.id}`));
+});
+submit('judge', '离线判定完成', async () => {
+  const release_id = $('judge-release').value.trim();
+  const sealed_unit = $('judge-unit').value;
+  let samples;
+  try {
+    samples = JSON.parse($('judge-sample').value);
+  } catch (error) {
+    throw new Error('待判定光谱必须是合法 JSON 数组');
+  }
+  const result = await request(`releases/${release_id}/judge`, {sealed_unit, samples});
+  show(judgeView(result));
+});
 act('请选择或导入试批', () => updateList());

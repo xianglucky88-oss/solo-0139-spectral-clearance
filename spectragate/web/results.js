@@ -1,9 +1,11 @@
 import {el, percentage, table} from './dom.js';
 
-export const routes = {automatic: '自动判定', ambiguous: '多标签复核', empty: '空集合复核', no_support: '校准不足'};
+export const routes = {automatic: '自动判定', ambiguous: '多标签复核', empty: '空集合复核', no_support: '校准不足',
+  unit_pending: '单位待确认'};
+const unitNames = {decimal: '小数', percent: '百分数'};
 const headings = ['工位', '真值/试料', '覆盖率', '复核率', '自动准确率'];
 const reasons = {trial_support: '试批样本不足', calibration_support: '缺少有效工位校准', coverage: '覆盖率低于下限',
-  review_load: '复核率超过上限', automatic_accuracy: '自动判定准确率未达标或缺少样本'};
+  review_load: '复核率超过上限', automatic_accuracy: '自动判定准确率未达标或缺少样本', unit_pending: '存在单位待确认光谱，确认前不能自动放行'};
 
 function cards(summary) {
   const box = el('div', null, 'cards');
@@ -30,10 +32,26 @@ export function reportView(report, title, inspect) {
       const open = el('button', sample.id);
       open.type = 'button';
       open.addEventListener('click', () => inspect(sample));
-      return [open, sample.instrument, sample.labels.join('、') || '∅', routes[sample.route], sample.truth ?? '待回报'];
+      const unit = sample.unit_status === 'pending' ? '待确认' : unitNames[sample.unit] ?? sample.unit;
+      return [open, sample.instrument, unit, sample.labels.join('、') || '∅', routes[sample.route], sample.truth ?? '待回报'];
     });
-    frag.append(el('h3', '样本判定'), table(['试料', '工位', '预测集合', '去向', '真值'], items));
+    frag.append(el('h3', '样本判定'), table(['试料', '工位', '读数单位', '预测集合', '去向', '真值'], items));
   }
+  return frag;
+}
+
+export function judgeView(report) {
+  const frag = document.createDocumentFragment();
+  frag.append(el('h3', `封存回执判定 · 封存单位${unitNames[report.sealed_unit] ?? report.sealed_unit}`));
+  const rows = report.samples.map(sample => [
+    sample.id, sample.instrument,
+    sample.unit_status === 'pending' ? '待确认' : unitNames[sample.unit] ?? sample.unit,
+    (sample.raw_values ?? []).slice(0, 3).join('、'),
+    sample.labels.join('、') || '∅', routes[sample.route],
+    Object.entries(sample.probabilities ?? {}).sort((a, b) => b[1] - a[1])
+      .map(([label, score]) => `${label} ${percentage(score)}`).join('、') || '—',
+  ]);
+  frag.append(table(['光谱', '工位', '读数单位', '原始读数（前 3 波段）', '预测集合', '去向', '材质概率'], rows));
   return frag;
 }
 

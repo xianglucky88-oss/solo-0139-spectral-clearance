@@ -21,9 +21,15 @@ export function spectrumView(sample) {
     label.textContent = `${band} nm`;
     chart.append(label);
   }
+  const unitText = sample.unit_status === 'pending'
+    ? '读数单位待确认（仅保留原始读数）'
+    : `读数单位 ${sample.unit === 'percent' ? '百分数（如 12.5%）' : '小数（如 0.125）'} · 原始读数 ${(sample.raw_values ?? sample.values).slice(0, 3).join('、')}…`;
   const frag = document.createDocumentFragment();
   frag.append(el('h3', `${sample.id} · ${routes[sample.route]}`), chart,
     el('p', `真值 ${sample.truth ?? '待回报'} · 预测集合 ${sample.labels.join('、') || '∅'} · 校准阈值 ${sample.calibration?.threshold?.toFixed(5) ?? '证据不足'}`, 'subtle'),
-    table(['材质', '模型分数'], Object.entries(sample.probabilities).sort((a, b) => b[1] - a[1]).map(([label, score]) => [label, percentage(score)])));
+    el('p', unitText, 'subtle')));
+  if (sample.probabilities && Object.keys(sample.probabilities).length) {
+    frag.append(table(['材质', '模型分数'], Object.entries(sample.probabilities).sort((a, b) => b[1] - a[1]).map(([label, score]) => [label, percentage(score)])));
+  }
   return frag;
 }

@@ -1,3 +1,4 @@
+from .units import PENDING_ROUTE
 from .validation import fields, integer, real
 
 
@@ -13,6 +14,8 @@ def qualify(report, spec):
     policy = read_policy(spec)
     reasons = []
     for name, group in report['instruments'].items():
+        if group['routes'].get(PENDING_ROUTE):
+            reasons.append({'instrument': name, 'check': 'unit_pending'})
         if group['samples'] < policy['min_rows']:
             reasons.append({'instrument': name, 'check': 'trial_support'})
         if group['routes'].get('no_support'):

@@ -9,8 +9,9 @@ from .validation import integer, text
 class ShadowRollout:
     """Pair sealed releases on delayed-truth windows before selecting an active release."""
 
-    def __init__(self, artifacts):
+    def __init__(self, artifacts, bundle_loader=None):
         self.artifacts = artifacts
+        self.bundle_loader = bundle_loader or (lambda study: artifacts.read('study', study))
         self.events = RolloutState(artifacts)
 
     def create(self, study, incumbent, candidate, stages):
@@ -47,7 +48,7 @@ class ShadowRollout:
             raise InputError('观测截点不可倒退')
         stage = previous['stage']
         releases = tuple(self.artifacts.read('release', previous[key], study) for key in ('incumbent', 'candidate'))
-        bundle = self.artifacts.read('study', study)
+        bundle = self.bundle_loader(study)
         lower = previous['stages'][stage - 1]['through'] if stage else -1
         report = assess_stage(bundle, releases, lower, previous['stages'][stage], tick)
         update = dict(previous, revision=expected + 1, last_tick=tick, report=report)

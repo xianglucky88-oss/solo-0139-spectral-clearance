@@ -2,14 +2,20 @@ from . import assessment, comparison, inspection, registry, release, replay
 from .errors import MissingArtifact
 from .fixture import example_bundle
 from .imports import read_bundle
+from .judging import judge_release
 from .rollout import ShadowRollout
 from .study import describe
+from .unit_ledger import UnitLedger
 from .validation import fields, text
 
 
 class Workbench:
     def __init__(self, store):
         self.store = store
+        self.ledger = UnitLedger(store)
+
+    def _bundle(self, study):
+        return self.ledger.load_bundle(study)
 
     def get(self, parts):
         if parts == ['example']:
@@ -22,13 +28,15 @@ class Workbench:
                 return self.study(identifier)
             case ['studies', study, 'rollouts', rollout_id]:
                 return ShadowRollout(self.store).inspect(study, rollout_id)
+            case ['studies', study, 'samples']:
+                return {'study_id': study, 'samples': self.ledger.samples(study)}
             case ['releases', identifier]:
                 return release.receipt(self.store, identifier)
             case _:
                 raise MissingArtifact('没有对应的接口')
 
     def study(self, identifier):
-        bundle = self.store.read('study', identifier)
+        bundle = self._bundle(identifier)
         return describe(identifier, bundle, registry.list_candidates(self.store, identifier))
 
     def post(self, parts, body):
@@ -38,10 +46,12 @@ class Workbench:
             return self.study(identifier)
         if len(parts) == 5 and parts[0] == 'studies' and parts[2] == 'rollouts':
             return self._rollout_action(parts[1], parts[3], parts[4], body)
+        if len(parts) == 3 and parts[0] == 'releases' and parts[2] == 'judge':
+            return judge_release(self.store, parts[1], body)
         if len(parts) != 3 or parts[0] != 'studies':
             raise MissingArtifact('没有对应的接口')
         study, action = parts[1:]
-        bundle = self.store.read('study', study)
+        bundle = self._bundle(study)
         match action:
             case 'fit':
                 fields(body, ('shrinkage',))
@@ -70,6 +80,9 @@ class Workbench:
                 fields(body, ('calibration_id', 'policy'))
                 gate, _, _ = release.preview(self.store, study, bundle, body['calibration_id'], body['policy'])
                 return gate
+            case 'units':
+                fields(body, ('sample_id', 'unit'))
+                return self.ledger.confirm(study, bundle, body['sample_id'], body['unit'])
             case 'rollouts':
                 fields(body, ('incumbent', 'candidate', 'stages'))
                 return ShadowRollout(self.store).create(study, body['incumbent'], body['candidate'], body['stages'])
@@ -83,7 +96,8 @@ class Workbench:
         match action:
             case 'observe':
                 fields(body, ('expected', 'tick'))
-                return ShadowRollout(self.store).observe(study, rollout, expected=body['expected'], tick=body['tick'])
+                return ShadowRollout(self.store, self.ledger.load_bundle).observe(
+                    study, rollout, expected=body['expected'], tick=body['tick'])
             case 'rollback':
                 fields(body, ('expected', 'reason'))
                 return ShadowRollout(self.store).rollback(study, rollout, expected=body['expected'], reason=body['reason'])

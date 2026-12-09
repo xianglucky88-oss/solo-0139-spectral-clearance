@@ -15,11 +15,13 @@
     },
     {
       "id": "import",
-      "responsibility": "光谱包契约和标本隔离",
+      "responsibility": "光谱包契约、读数单位和标本隔离",
       "paths": [
         "spectragate/imports.py",
         "spectragate/sample_set.py",
         "spectragate/splits.py",
+        "spectragate/units.py",
+        "spectragate/unit_ledger.py",
         "spectragate/validation.py"
       ]
     },
@@ -80,10 +82,11 @@
     },
     {
       "id": "release",
-      "responsibility": "分台门禁与回执封存",
+      "responsibility": "分台门禁、回执封存与离线判定",
       "paths": [
         "spectragate/qualification.py",
-        "spectragate/release.py"
+        "spectragate/release.py",
+        "spectragate/judging.py"
       ]
     },
     {
@@ -295,6 +298,60 @@
       "verification": "python3 -B -m scripts.verify_workbench receipt"
     },
     {
+      "id": "mixed_units",
+      "name": "混用读数单位",
+      "entry": "POST /api/studies",
+      "module_ids": [
+        "transport",
+        "import",
+        "training",
+        "inference",
+        "storage"
+      ],
+      "steps": [
+        "小数与百分数（含百分号字符串）光谱同包导入",
+        "原始读数与单位持久化，规范到小数刻度后与统一小数试批等价"
+      ],
+      "success": "处置与放行状态一致，材质概率逐项绝对误差不超过 1e-8",
+      "failure": "单位与百分号写法冲突时返回 400",
+      "verification": "python3 -B -m scripts.verify_workbench mixed_units"
+    },
+    {
+      "id": "unit_pending",
+      "name": "待确认读数单位",
+      "entry": "POST /api/studies/{id}/units",
+      "module_ids": [
+        "import",
+        "storage",
+        "release",
+        "transport"
+      ],
+      "steps": [
+        "显式空单位光谱进入待确认状态并持久化",
+        "确认前阻断训练、校准与自动放行，确认后恢复"
+      ],
+      "success": "确认记录重启后仍可查，门禁 unit_pending 原因随确认解除",
+      "failure": "重复确认或确认已声明光谱返回 400",
+      "verification": "python3 -B -m scripts.verify_workbench unit_pending"
+    },
+    {
+      "id": "release_judge",
+      "name": "封存回执离线判定",
+      "entry": "POST /api/releases/{id}/judge",
+      "module_ids": [
+        "release",
+        "inference",
+        "transport"
+      ],
+      "steps": [
+        "声明封存数据读数单位并提交两种写法的新增光谱",
+        "仅凭回执内嵌模型与校准给出判定，原回执保持原样"
+      ],
+      "success": "两种写法判定一致，未声明单位光谱保持待确认",
+      "failure": "未知工位或单位冲突返回 4xx",
+      "verification": "python3 -B -m scripts.verify_workbench release_judge"
+    },
+    {
       "id": "shadow_wait",
       "name": "延迟真值待齐",
       "entry": "POST /api/studies/{id}/rollouts/{rollout}/observe",
@@ -396,7 +453,11 @@
       "配对证据推进和晋升",
       "逐工位门槛",
       "晋升后回滚",
-      "灰度计划持久化"
+      "灰度计划持久化",
+      "小数与百分数读数混用及规范换算",
+      "原始读数与单位持久化",
+      "待确认单位阻断自动放行",
+      "封存回执离线判定"
     ]
   }
 }

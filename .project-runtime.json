@@ -53,6 +53,18 @@
       "command": "python3 -B -m scripts.verify_workbench receipt"
     },
     {
+      "workflow_id": "mixed_units",
+      "command": "python3 -B -m scripts.verify_workbench mixed_units"
+    },
+    {
+      "workflow_id": "unit_pending",
+      "command": "python3 -B -m scripts.verify_workbench unit_pending"
+    },
+    {
+      "workflow_id": "release_judge",
+      "command": "python3 -B -m scripts.verify_workbench release_judge"
+    },
+    {
       "workflow_id": "shadow_wait",
       "command": "python3 -B -m scripts.verify_workbench shadow_wait"
     },
