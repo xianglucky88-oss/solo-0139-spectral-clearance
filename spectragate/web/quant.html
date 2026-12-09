@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双原料定量试批 · 谱阈放行</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/quant.css">
+  <script src="/quant.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><div class="shell top-inner"><div class="brand"><span class="mark" aria-hidden="true">≋</span> 谱阈放行</div><nav class="nav-links"><a href="/">分类放行工作台</a><a href="/quant.html" aria-current="page">双原料定量试批</a></nav></div></header>
+  <main class="shell">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">双原料混配 · 质量占比核验</p>
+        <h1>限用原料最多占多少</h1>
+        <p id="page-info">用已知比例的训练混配片拟合两份纯料参考谱，按独立校准片的分仪器分波段偏差限额，求每片占比端点并核对整批领料范围。</p>
+      </div>
+      <div class="import-actions">
+        <button type="button" id="load-example" class="primary">载入演示双原料批</button>
+        <label class="upload">导入定量包<input type="file" id="file" accept="application/json,.json"></label>
+      </div>
+    </section>
+
+    <div class="study-line">
+      <label for="pkg-name">当前数据包</label>
+      <output id="pkg-name">尚未载入</output>
+      <output id="run-status" role="status" aria-live="polite"></output>
+    </div>
+
+    <div id="error-box" class="error-banner" hidden></div>
+
+    <section id="summary" class="cards" hidden></section>
+
+    <section id="batch-banner" class="batch-banner" hidden></section>
+
+    <div class="quant-grid">
+      <section class="panel" aria-labelledby="refs-title">
+        <div class="panel-head"><h2 id="refs-title">纯料参考谱（总平方残差最小）</h2><span id="fit-badge" class="badge"></span></div>
+        <div id="identifiability" class="notice" hidden></div>
+        <svg id="ref-chart" class="spectrum" viewBox="0 0 720 260" role="img" aria-label="两份纯料参考谱曲线"></svg>
+        <div id="ref-meta" class="meta-line"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="cal-title">
+        <div class="panel-head"><h2 id="cal-title">仪器波段偏差限额</h2><span class="subtle">独立校准片最大绝对偏差</span></div>
+        <div id="cal-table" class="table-scroll cal-scroll"></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="table-title">
+      <div class="panel-head"><h2 id="table-title">逐片占比端点与判定</h2><span class="subtle">端点为同时满足光谱、仪器偏差与整批领料范围后的可达区间</span></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th>试片</th><th>仪器</th><th>质量</th><th>单片限额</th><th>校准</th>
+            <th>光谱区间</th><th>批约束端点</th><th>判定</th><th>依据</th>
+          </tr></thead>
+          <tbody id="specimen-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="batch-title">
+      <div class="panel-head"><h2 id="batch-title">整批领料相容性</h2></div>
+      <div id="batch-detail" class="batch-detail"></div>
+    </section>
+  </main>
+  <footer class="shell footer"><span>谱阈放行 · 双原料定量试批 · 端点与参考谱精度 1e−8 · 顺序与等价质量单位不改变结果</span></footer>
+</body>
+</html>

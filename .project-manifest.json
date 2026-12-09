@@ -378,6 +378,35 @@
       "success": "历史按版本重放且当前指针一致",
       "failure": "其他试批不能读取该计划",
       "verification": "python3 -B -m scripts.verify_workbench shadow_receipt"
+    },
+    {
+      "id": "quantitative",
+      "name": "双原料定量试批",
+      "entry": "POST /api/quantitative/evaluate",
+      "module_ids": [
+        "quantitative"
+      ],
+      "paths": [
+        "spectragate/quantitative.py",
+        "spectragate/quantmix.py",
+        "spectragate/dual_mix.py",
+        "spectragate/mixing.py",
+        "spectragate/blend.py",
+        "scripts/verify_quantitative.py",
+        "spectragate/web/quant.html",
+        "spectragate/web/quant.js",
+        "spectragate/web/quant.css"
+      ],
+      "steps": [
+        "用已知质量比例的训练混配片最小二乘交付两份纯料参考谱，比例恒定则声明不可识别",
+        "以独立校准片的分仪器分波段最大绝对偏差构造限额，缺校准不得判达标",
+        "逐片求光谱偏差盒下的限用料占比区间，区分无解试片",
+        "按片质量与整批领料比例范围做联合投影，返回每片最小/最大占比并归类达标/超限/待复核",
+        "整批无解或不相容时扣留全部单片达标结论"
+      ],
+      "success": "端点与独立参考绝对误差不超过 1e-8，顺序与等价质量单位不改变结果，原单材质工作流保持兼容",
+      "failure": "参考谱不可识别、无解试片或整批不相容时给出明确状态且不出具单片达标结论",
+      "verification": "python3 -B -m scripts.verify_quantitative all"
     }
   ],
   "complexity": {

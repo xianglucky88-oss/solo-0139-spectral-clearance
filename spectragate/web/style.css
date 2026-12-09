@@ -54,6 +54,8 @@ body {
   font-size:.86rem;
   text-decoration:none
 }
+.nav-links { display:flex; gap:14px; flex-wrap:wrap; align-items:center; }
+.nav-links a[aria-current="page"] { color:#e9f4e8; font-weight:700; text-decoration:underline; text-underline-offset:4px; }
 .intro {
   padding-block:34px 24px;
   display:flex;

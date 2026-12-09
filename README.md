@@ -45,6 +45,32 @@ python3 -m scripts.verify_workbench all
 docker run --rm --network none spectral-clearance python -m scripts.verify_workbench all
 ```
 
+### 双原料定量试批
+
+分类分数不能回答限用原料最多占多少。新增的双原料定量工作流在已知训练片
+质量比例、纯料参考片可缺席的条件下，用最小二乘交付总平方残差最小的两份
+纯料参考谱；训练比例恒定、参考谱不可识别时明确声明。独立校准片按
+「各仪器各波段最大绝对偏差」给出偏差限额，缺校准不得判达标；再结合每片
+质量与整批领料比例范围，返回每片限用料占比的最小/最大可达端点，并区分
+无解试片与单片可行但整批不相容——整批无解时不出具单片达标结论。
+
+```bash
+# 11 组检查：Fraction 独立预言机精度（<=1e-8，实测 ~1e-16）、
+# 顺序/等价质量单位不变性、缺校准、比例不可识别、无解、整批不相容、
+# 批约束投影、边界归类、HTTP 与 CLI。
+python3 -B -m scripts.verify_quantitative all
+
+# 导出内置确定性演示包，求解并查看报告
+python3 -B -m spectragate.quantitative --example --output examples/dual_material_quantitative.json
+python3 -B -m spectragate.quantitative --input examples/dual_material_quantitative.json
+```
+
+服务启动后可打开 `http://127.0.0.1:8080/quant.html`，或调用
+`GET /api/quantitative/example` 与 `POST /api/quantitative/evaluate`
+（别名 `/api/quantmix/evaluate`、`/api/dual_mix/evaluate`）。
+完整契约见 [`QUANTITATIVE_SPEC.md`](QUANTITATIVE_SPEC.md)。原单材质
+分类试批的十条工作流与 `scripts.verify_workbench` 保持兼容。
+
 ### 封存模型的分阶段灰度放行
 
 通过 `POST /api/studies/{id}/rollouts` 创建计划。请求给出 `incumbent`、`candidate` 两个已封存版本的 ID，以及按 `through` 严格递增的 `stages`。每段配置 `min_pairs`、`max_extra_errors` 和 `max_extra_reviews`。

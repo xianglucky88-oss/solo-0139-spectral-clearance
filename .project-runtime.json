@@ -71,6 +71,10 @@
     {
       "workflow_id": "shadow_receipt",
       "command": "python3 -B -m scripts.verify_workbench shadow_receipt"
+    },
+    {
+      "workflow_id": "quantitative",
+      "command": "python3 -B -m scripts.verify_quantitative all"
     }
   ]
 }
