@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多工位联邦试验 · 谱阈放行</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar"><div class="shell top-inner">
+    <div class="brand"><span class="mark" aria-hidden="true">≋</span> 谱阈放行 · 多工位联邦试验</div>
+    <nav><a href="/">单工作台</a> &nbsp; <a href="/federation.html">多工位试验</a></nav>
+  </div></header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <p class="eyebrow">原始光谱留在工位 · 同一场试验</p>
+        <h1 id="page-title">跨工位材料概率对照与封存</h1>
+        <p>登记各工位代理后创建试验；协议只交换充分统计量、校准分数与预测。与集中对照的材质概率误差须 ≤ 1e−8，复核去向与放行状态一致。</p>
+      </div>
+    </section>
+
+    <section class="fed-grid" aria-label="工位登记">
+      <article class="fed-panel">
+        <h2>1. 登记工位</h2>
+        <form id="register-form" class="fed-form">
+          <label>工位代理地址<input id="station-url" type="url" placeholder="http://127.0.0.1:8901" required></label>
+          <label>工位编号（可选，须与工位自报一致）<input id="station-id" type="text" maxlength="80" placeholder="station-alpha"></label>
+          <label>显示名称（可选）<input id="station-name" type="text" maxlength="80" placeholder="工位甲"></label>
+          <button type="submit" class="primary">登记并读取清单</button>
+        </form>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>工位</th><th>地址</th><th>训练</th><th>校准</th><th>试批</th><th>清单摘要</th></tr></thead>
+            <tbody id="station-rows"><tr><td colspan="6" class="blank">尚未登记工位</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="fed-grid fed-grid-two" aria-label="试验配置与运行">
+      <article class="fed-panel">
+        <h2>2. 创建并运行同场试验</h2>
+        <form id="trial-form" class="fed-form">
+          <label>试验名称<input id="trial-name" type="text" value="多工位材料同场试验" maxlength="80"></label>
+          <fieldset id="station-pick" class="station-pick"><legend>参与工位（至少一个）</legend><p class="blank">先登记工位</p></fieldset>
+          <div class="policy-fields">
+            <label>收缩量<input id="shrinkage" type="number" min="0" max="1" step=".01" value=".35" required></label>
+            <label>失覆盖率 α<input id="alpha" type="number" min=".01" max=".5" step=".01" value=".12" required></label>
+            <label>覆盖率下限<input id="min-coverage" type="number" min="0" max="1" step=".01" value=".8" required></label>
+            <label>复核率上限<input id="max-review" type="number" min="0" max="1" step=".01" value=".55" required></label>
+            <label>自动准确率下限<input id="min-accuracy" type="number" min="0" max="1" step=".01" value=".8" required></label>
+            <label>每仪器最少行数<input id="min-rows" type="number" min="1" max="6000" step="1" value="12" required></label>
+          </div>
+          <div class="form-buttons">
+            <button type="submit" id="create-btn">创建试验</button>
+            <button type="button" id="run-btn" class="primary" disabled>运行联邦试验</button>
+            <button type="button" id="compare-btn" disabled>与集中结果对照</button>
+          </div>
+        </form>
+        <div id="trial-status" class="fed-status" aria-live="polite">尚未创建试验。</div>
+        <pre id="trial-detail" class="fed-pre" hidden></pre>
+      </article>
+
+      <article class="fed-panel">
+        <h2>3. 封存件与离线判定</h2>
+        <div class="form-buttons">
+          <button type="button" id="seal-btn" class="primary" disabled>封存放行件</button>
+          <button type="button" id="download-btn" disabled>下载封存件 JSON</button>
+        </div>
+        <div id="seal-status" class="fed-status" aria-live="polite">运行并通过门禁后可封存。</div>
+        <pre id="seal-detail" class="fed-pre" hidden></pre>
+        <p class="hint">工位离线判定：把下载的封存件放到工位本地，运行
+          <code>python3 -m spectragate.federation classify --seal seal.json --spectrum new.json</code>，
+          无需工作台或其他工位在线。</p>
+      </article>
+    </section>
+
+    <section class="evidence" aria-label="操作日志">
+      <div class="evidence-head"><h2>操作与对照结论</h2></div>
+      <pre id="log" class="fed-pre">就绪。</pre>
+    </section>
+  </main>
+  <script src="/federation.js"></script>
+</body>
+</html>

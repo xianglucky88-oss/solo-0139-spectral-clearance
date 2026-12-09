@@ -47,3 +47,15 @@
 - `POST /api/studies/{id}/rollouts/{rollout}/observe` 执行逐工位门槛。配对不足时保持原放行。边界为单工位缺证据不能被总量掩盖。
 - `POST /api/studies/{id}/rollouts/{rollout}/rollback` 执行晋升后回滚。恢复原放行并保留晋升记录。边界为未晋升不能回滚。
 - `GET /api/studies/{id}/rollouts/{rollout}` 执行灰度计划持久化。历史按版本重放且当前指针一致。边界为其他试批不能读取该计划。
+
+## 多工位联邦试验（分布式光谱留驻）
+
+材料试验的训练、校准和试批光谱分布在多个工位，同一台仪器的校准样本也可能由几个工位分别保管。`spectragate.federation` 在不移动原始光谱的前提下让各工位完成同一场试验，验收命令为 `python3 -B -m scripts.verify_distributed all`，单元测试为 `python3 -B tests/test_federation.py`。
+
+- 工位以本地分片目录（`station.json` 加 `*.json` 光谱分片）或 `StationNode(rows=...)` 持有原始光谱；登记时只提交样本描述符（编号、标本、仪器、分区、时刻与 `value_digest`），任何协议消息与结果都不含 `values`。
+- 协议按 `train_raw`（每波段 `fsum` 和与训练样本 ID）→ `train_scale_dev`（协调端回发全局中心后，工位计算波段离差平方和）→ `train_sums`（下发尺度后各类特征和）→ `train_dev`（类中心离差平方和）→ `calibration`（本地真实类别 `1-p` 分数，按仪器）→ `trial`（同一 `predict` 链路）六轮进行；中心/尺度/类剖面的聚合公式与 `statistics`/`scaling`/`fitting` 完全同源，同一仪器跨工位分数合并后交给同一个 `quantile.threshold` 求有限样本秩阈值。
+- 以相同数据和试验配置集中出具的试批结果为对照，各样本材质概率绝对误差不超过 `1e-8`（固定演示拆分实测约 `4e-15`）；`route`、预测集合、`automatic_label` 与门禁/放行状态必须一致，指标汇总逐字段相等。
+- 试验状态机为 `incomplete → gate_passed/blocked → sealed`。已登记工位存在未交齐数据（不可达、阶段缺失或样本覆盖不符）时，`GET /api/federation/trials/{id}` 可查到未完成与缺失明细；`POST .../run` 与 `POST .../seal` 返回 409（体含 `trial`），`GET .../seal` 与 `GET /api/federation/seals/{id}` 取不到已通过封存件（404/409）。
+- 全部工位交齐且 `qualify` 门禁通过后，封存件以 `release-<sha256>` 内容标识存入同一 SQLite，文档兼容既有放行回执（`model`、`calibration`、`qualification`、政策），并附加 `kind:"federated-release"` 与工位证据；重复相同输入得到同一标识，重启后经 `GET /api/releases/{id}` 与 `/api/federation/seals/{id}` 可取。
+- 封存件是自包含 JSON（`SealedArtifact`）。工位安装封存件后，在工作台与其他工位全部离线时，用 `python -m spectragate.federation classify --seal ... --spectrum ...` 或 `SealedArtifact.classify` 对本地新采光谱给出概率、预测集合与复核去向，结果与封存判定及集中对照在 `1e-8` 内一致。
+- HTTP 前缀 `/api/federation`（别名 `/api/distributed`）；工位代理为独立服务（`python -m spectragate.federation serve` 或 `scripts/station_agent.py`），提供 `/station/info`、`/station/rpc`、`/station/install-seal`、`/station/classify-local` 等接口。详见 `DISTRIBUTED.md`。

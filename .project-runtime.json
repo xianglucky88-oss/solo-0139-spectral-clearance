@@ -71,6 +71,14 @@
     {
       "workflow_id": "shadow_receipt",
       "command": "python3 -B -m scripts.verify_workbench shadow_receipt"
+    },
+    {
+      "workflow_id": "distributed",
+      "command": "python3 -B -m scripts.verify_distributed all"
+    },
+    {
+      "workflow_id": "distributed_tests",
+      "command": "python3 -B tests/test_federation.py"
     }
   ]
 }

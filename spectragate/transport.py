@@ -2,7 +2,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 from .codec import decode, encode
-from .errors import GateBlocked, InputError, MissingArtifact
+from .errors import GateBlocked, InputError, MissingArtifact, TrialIncomplete
 from .rollout_state import RolloutConflict
 from .static_assets import asset
 
@@ -35,6 +35,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise MissingArtifact('没有对应的接口')
         except GateBlocked as err:
             self.send_document(409, {'error': str(err), 'qualification': err.report})
+        except TrialIncomplete as err:
+            self.send_document(409, {'error': str(err), 'trial': err.view})
         except RolloutConflict as err:
             self.send_document(409, {'error': str(err)})
         except MissingArtifact as err:

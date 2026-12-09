@@ -1,5 +1,6 @@
 from . import assessment, comparison, inspection, registry, release, replay
 from .errors import MissingArtifact
+from .federation.api import FederationAPI
 from .fixture import example_bundle
 from .imports import read_bundle
 from .rollout import ShadowRollout
@@ -12,6 +13,8 @@ class Workbench:
         self.store = store
 
     def get(self, parts):
+        if parts and parts[0] in ('federation', 'distributed'):
+            return FederationAPI(self.store).handle_get(parts[1:])
         if parts == ['example']:
             return example_bundle()
         if parts == ['studies']:
@@ -32,6 +35,8 @@ class Workbench:
         return describe(identifier, bundle, registry.list_candidates(self.store, identifier))
 
     def post(self, parts, body):
+        if parts and parts[0] in ('federation', 'distributed'):
+            return FederationAPI(self.store).handle_post(parts[1:], body)
         if parts == ['studies']:
             bundle = read_bundle(body)
             identifier = self.store.save('study', bundle, {'name': bundle['name']})

@@ -54,3 +54,48 @@ docker run --rm --network none spectral-clearance python -m scripts.verify_workb
 - `GET /api/studies/{id}/rollouts/{rollout}` 返回当前状态和历史。候选使用原有封存模型和校准结果。灰度指针属于该计划，可供调用方读取消费。
 
 使用 `python3 -B -m scripts.verify_workbench` 重放正常与失败场景。
+
+## 多工位联邦试验（原始光谱留在工位本地）
+
+训练、校准（同一仪器的校准样本可由多个工位分别保管）与试批光谱分布在多个
+工位时，工作台可通过 `spectragate.federation` 协调**同一场试验**：工位只在
+本地读取原始光谱并回传充分统计量、校准分数与逐样本预测，协调端聚合出与集中
+路径同一公式的模型、跨工位合并的仪器秩阈值和试批报告。与同数据、同配置的
+集中结果对照，各样本材质概率绝对误差不超过 `1e-8`（演示拆分实测约
+`4e-15`），复核去向与放行状态完全一致。
+
+端到端验收（三工位、折镜台校准跨两工位、未交齐阻断、重启持久化、关闭全部
+服务后用工位本地封存件离线判定新光谱）：
+
+```bash
+python3 -B -m scripts.verify_distributed all
+python3 -B tests/test_federation.py
+```
+
+工作台启动后即可使用 `/api/federation/*`（别名 `/api/distributed/*`）：
+
+```bash
+# 启动工位代理（原始光谱目录在工位本地）
+python3 -B -m spectragate.federation serve --data-dir /data/station-alpha --port 8901
+# 登记工位 → 建试验 → 运行 → 封存
+curl -s -X POST 127.0.0.1:8080/api/federation/stations \
+  -H 'Content-Type: application/json' \
+  -d '{"station_id":"station-alpha","name":"工位甲","base_url":"http://127.0.0.1:8901"}'
+curl -s -X POST 127.0.0.1:8080/api/federation/trials -H 'Content-Type: application/json' -d '{
+  "name":"多工位同场试验","station_ids":["station-alpha","station-beta","station-gamma"],
+  "shrinkage":0.35,"alpha":0.12,
+  "policy":{"min_coverage":0.8,"max_review_rate":0.55,"min_automatic_accuracy":0.8,"min_rows":12}}'
+curl -s -X POST 127.0.0.1:8080/api/federation/trials/<id>/run
+curl -s -X POST 127.0.0.1:8080/api/federation/trials/<id>/seal
+```
+
+已登记工位数据未交齐时 `GET /api/federation/trials/<id>` 显示
+`status:"incomplete"` 与缺失明细，`run`/`seal` 返回 `409`，取不到封存件。
+放行后把封存件 JSON 复制到工位，即可在所有对端离线时判定本地新采光谱：
+
+```bash
+python3 -B -m spectragate.federation classify \
+  --seal /data/seals/release-<hash>.json --spectrum /data/new-spectrum.json
+```
+
+完整协议、接口与 Python API 见 [`DISTRIBUTED.md`](DISTRIBUTED.md)。

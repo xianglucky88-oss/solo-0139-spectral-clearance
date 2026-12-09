@@ -105,6 +105,27 @@
         "spectragate/shadow_policy.py",
         "spectragate/rollout_state.py"
       ]
+    },
+    {
+      "id": "federation",
+      "responsibility": "多工位联邦试验：原始光谱留驻本地、充分统计量聚合、跨工位同仪器校准合并、未交齐阻断、内容寻址封存件与离线判定",
+      "paths": [
+        "spectragate/federation/__init__.py",
+        "spectragate/federation/manifest.py",
+        "spectragate/federation/aggregation.py",
+        "spectragate/federation/station.py",
+        "spectragate/federation/seal.py",
+        "spectragate/federation/coordinator.py",
+        "spectragate/federation/http_link.py",
+        "spectragate/federation/api.py",
+        "spectragate/federation/cli.py",
+        "spectragate/federation/__main__.py",
+        "spectragate/distributed.py",
+        "scripts/verify_distributed.py",
+        "scripts/station_agent.py",
+        "tests/test_federation.py",
+        "DISTRIBUTED.md"
+      ]
     }
   ],
   "workflows": [
@@ -378,6 +399,65 @@
       "success": "历史按版本重放且当前指针一致",
       "failure": "其他试批不能读取该计划",
       "verification": "python3 -B -m scripts.verify_workbench shadow_receipt"
+    },
+    {
+      "id": "distributed_equivalence",
+      "name": "多工位联邦同场试验与集中对照",
+      "entry": "POST /api/federation/trials/{id}/run",
+      "module_ids": [
+        "federation",
+        "training",
+        "inference",
+        "calibration",
+        "release",
+        "storage",
+        "transport"
+      ],
+      "steps": [
+        "三个工位本地保管训练/校准/试批光谱，折镜台校准由两个工位分别保管",
+        "六轮统计协议聚合模型并跨工位合并仪器秩阈值",
+        "与同数据同配置的集中试批结果比对概率与复核去向"
+      ],
+      "success": "各样本材质概率绝对误差不超过 1e-8，集合、复核去向与放行状态完全一致",
+      "failure": "概率超差或去向不一致即验收失败",
+      "verification": "python3 -B -m scripts.verify_distributed all"
+    },
+    {
+      "id": "distributed_incomplete_guard",
+      "name": "工位数据未交齐阻断封存",
+      "entry": "GET /api/federation/trials/{id}",
+      "module_ids": [
+        "federation",
+        "storage",
+        "release",
+        "transport"
+      ],
+      "steps": [
+        "登记工位但不提交全部贡献，或运行前令工位离线",
+        "查询试验状态与缺失明细",
+        "尝试运行与封存并尝试取回封存件"
+      ],
+      "success": "可查到试验未完成，run/seal 返回 409，取不到已通过封存件，已通过的其他封存件不受影响",
+      "failure": "未交齐仍可封存或取回封存件",
+      "verification": "python3 -B -m scripts.verify_distributed all"
+    },
+    {
+      "id": "distributed_offline_seal",
+      "name": "封存件离线判定本地新光谱",
+      "entry": "python -m spectragate.federation classify",
+      "module_ids": [
+        "federation",
+        "inference",
+        "release"
+      ],
+      "steps": [
+        "封存后把自包含封存件复制到工位本地",
+        "关闭工作台与全部工位服务",
+        "用工位本地封存件判定新采光谱并与集中对照比较"
+      ],
+      "success": "无网络下输出概率、预测集合与复核去向，概率与集中对照误差不超过 1e-8",
+      "failure": "离线判定不可用或结果超差",
+      "verification": "python3 -B -m scripts.verify_distributed all"
     }
   ],
   "complexity": {
@@ -396,7 +476,11 @@
       "配对证据推进和晋升",
       "逐工位门槛",
       "晋升后回滚",
-      "灰度计划持久化"
+      "灰度计划持久化",
+      "原始光谱留驻工位的联邦统计聚合",
+      "同一仪器校准样本跨工位秩合并",
+      "试验交齐状态机与封存访问门禁",
+      "内容寻址联邦封存件离线判定"
     ]
   }
 }
