@@ -22,6 +22,12 @@ class Workbench:
                 return self.study(identifier)
             case ['studies', study, 'rollouts', rollout_id]:
                 return ShadowRollout(self.store).inspect(study, rollout_id)
+            case ['studies', study, 'rollouts', rollout_id, 'ledger']:
+                from .confidence_ledger import render_ledger
+                view = ShadowRollout(self.store).inspect(study, rollout_id)
+                return {'rollout': rollout_id,
+                        'markdown': render_ledger(view['current'],
+                                                 [item['report'] for item in view['history']])}
             case ['releases', identifier]:
                 return release.receipt(self.store, identifier)
             case _:
@@ -71,8 +77,12 @@ class Workbench:
                 gate, _, _ = release.preview(self.store, study, bundle, body['calibration_id'], body['policy'])
                 return gate
             case 'rollouts':
-                fields(body, ('incumbent', 'candidate', 'stages'))
-                return ShadowRollout(self.store).create(study, body['incumbent'], body['candidate'], body['stages'])
+                fields(body, ('incumbent', 'candidate', 'stages'), optional=(
+                    'risk_cap', 'false_release_cap', 'alpha_cap', 'family_alpha_cap',
+                    'confidence', 'stations', 'workstations', 'method', 'bound_method',
+                    'confidence_method', 'allocation', 'look_quotas'))
+                return ShadowRollout(self.store).create(
+                    study, body['incumbent'], body['candidate'], body['stages'], body=body)
             case 'releases':
                 fields(body, ('calibration_id', 'policy'))
                 return release.seal(self.store, study, bundle, body['calibration_id'], body['policy'])

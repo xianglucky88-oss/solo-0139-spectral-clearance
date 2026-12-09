@@ -1,0 +1,39 @@
+{
+  "seed": 20261208,
+  "replicates": 2000,
+  "budget": {
+    "W": 2,
+    "M": 2,
+    "K": 3,
+    "cell_alpha": 0.004166666666666667,
+    "accounted_alpha": 0.05
+  },
+  "cell_coverage": {
+    "trials": 3000,
+    "nominal": 0.99,
+    "observed": 1.0
+  },
+  "fwer_null_correlated": {
+    "rho_metric_correlation": 0.6,
+    "true_rd": 0.02,
+    "limit": 0.02,
+    "false_promotions": 0,
+    "observed_fwer": 0.0,
+    "cp_one_sided_upper95": 0.0014967448951875204,
+    "configured_cap": 0.05,
+    "promotion_looks": {}
+  },
+  "fwer_null_independent": {
+    "false_promotions": 0,
+    "observed_fwer": 0.0,
+    "cp_one_sided_upper95": 0.0014967448951875204,
+    "configured_cap": 0.05
+  },
+  "power_favorable_alternative": {
+    "design": "W=1,M=2,K=1,n=400/cell,L=0",
+    "true_rd": -0.1,
+    "promotions": 796,
+    "observed_power": 0.995
+  },
+  "elapsed_seconds": 9.04
+}
